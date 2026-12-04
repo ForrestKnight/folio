@@ -458,12 +458,26 @@ FocusScope {
             interval: 1000
             readonly property string working: backend.busy || fileOps.busy
             property bool shown: false
+            // Between one copy and the next that waited behind it, the
+            // banner stays up, saying the last until the next has begun.
+            readonly property int queued: fileOps.queued || 0
+            property string last: ""
             onWorkingChanged: {
-                if (!working) {
+                if (working) {
+                    last = working
+                    if (!shown && !running)
+                        start()
+                } else if (queued === 0) {
                     stop()
                     shown = false
-                } else if (!shown && !running) {
-                    start()
+                    last = ""
+                }
+            }
+            onQueuedChanged: {
+                if (queued === 0 && !working) {
+                    stop()
+                    shown = false
+                    last = ""
                 }
             }
             onTriggered: shown = working.length > 0
@@ -503,7 +517,7 @@ FocusScope {
                 FolioText {
                     id: bannerText
                     Layout.fillWidth: true
-                    text: backend.message || backend.folder.error || (slowWork.shown ? slowWork.working : "") || backend.notice
+                    text: backend.message || backend.folder.error || (slowWork.shown ? slowWork.working || slowWork.last : "") || backend.notice
                     color: theme.brightForeground
                     elide: Text.ElideRight
                 }
@@ -573,6 +587,94 @@ FocusScope {
                         loops: Animation.Infinite
                         easing.type: Easing.InOutSine
                     }
+                }
+            }
+        }
+
+        // What waits its turn behind the work under way, each to let go
+        // of on its own before it starts. Up to three are listed; more
+        // than that fold into a line that opens the whole queue, which
+        // scrolls once it's taller than six rows, so a long queue never
+        // takes the pane.
+        ListView {
+            id: queueList
+            objectName: "queueList"
+            readonly property var queue: fileOps.queue || []
+            readonly property bool folds: queue.length > 3
+            property bool open: false
+            readonly property int rowHeight: Math.round(36 * theme.textScale)
+            onFoldsChanged: if (!folds) open = false
+            Layout.fillWidth: true
+            implicitHeight: Math.min(count, 6) * rowHeight
+            visible: count > 0
+            clip: true
+            interactive: count > 6
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: FolioScrollBar { }
+            model: open || !folds ? queue : queue.slice(0, 2)
+            delegate: Rectangle {
+                id: queuedRow
+                required property string modelData
+                required property int index
+                objectName: "queuedRow"
+                width: queueList.width
+                height: queueList.rowHeight
+                color: Qt.alpha(theme.accent, 0.05)
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 24
+                    anchors.rightMargin: 12
+                    FolioText {
+                        Layout.fillWidth: true
+                        text: qsTr("Next: %1").arg(queuedRow.modelData)
+                        color: theme.secondaryForeground
+                        elide: Text.ElideRight
+                    }
+                    IconButton {
+                        glyph: "close"
+                        glyphSize: 14
+                        implicitHeight: Math.round(28 * theme.textScale)
+                        text: qsTr("Take out of the queue")
+                        onClicked: fileOps.dequeue(queuedRow.index)
+                    }
+                }
+            }
+        }
+        Rectangle {
+            objectName: "queueFold"
+            Layout.fillWidth: true
+            implicitHeight: queueList.rowHeight
+            visible: queueList.folds
+            color: foldMouse.containsMouse ? Qt.alpha(theme.accent, 0.10) : Qt.alpha(theme.accent, 0.05)
+            MouseArea {
+                id: foldMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: queueList.open = !queueList.open
+            }
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 24
+                anchors.rightMargin: 12
+                spacing: 8
+                Glyph {
+                    name: "forward"
+                    size: 14
+                    rotation: queueList.open ? -90 : 90
+                    color: theme.secondaryForeground
+                }
+                FolioText {
+                    Layout.fillWidth: true
+                    text: queueList.open ? qsTr("Show fewer") : qsTr("and %Ln more", "", Math.max(0, queueList.queue.length - 2))
+                    color: theme.secondaryForeground
+                    elide: Text.ElideRight
+                }
+                PlainButton {
+                    focusPolicy: Qt.NoFocus
+                    implicitHeight: Math.max(Math.round(28 * theme.textScale), Math.ceil(implicitContentHeight) + 8)
+                    text: qsTr("Clear queue")
+                    onClicked: fileOps.clearQueue()
                 }
             }
         }

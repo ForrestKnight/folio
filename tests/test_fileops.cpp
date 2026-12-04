@@ -837,6 +837,79 @@ private slots:
         QTRY_VERIFY(ops.busy().isEmpty());
     }
 
+    // Copies and moves asked for while one is under way wait their turn,
+    // rather than being refused. What waits says what it will do, and is
+    // let go of on its own or all at once; the work under way carries on.
+    void copiesAndMovesQueue()
+    {
+        QTemporaryDir dir;
+        const auto write = [&](const QString &name) {
+            QFile file(dir.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("x");
+        };
+        for (const QString &name : {"a.txt", "b.txt", "c.txt"})
+            write(name);
+        for (const QString &name : {"one", "two", "three"})
+            QVERIFY(QDir(dir.path()).mkdir(name));
+        const auto drop = [&](FileOps &ops, const QString &name, const QString &into) {
+            ops.dropInto({QUrl::fromLocalFile(dir.filePath(name))}, dir.filePath(into));
+        };
+
+        FileOps ops;
+        QSignalSpy failed(&ops, &FileOps::failed);
+        drop(ops, "a.txt", "one");
+        QVERIFY(!ops.busy().isEmpty());
+        drop(ops, "b.txt", "two");
+        drop(ops, "c.txt", "three");
+        QCOMPARE(ops.queue(), QStringList({"Move b.txt to two", "Move c.txt to three"}));
+        QTRY_VERIFY(QFile::exists(dir.filePath("three/c.txt")));
+        QTRY_VERIFY(ops.busy().isEmpty());
+        QCOMPARE(ops.queued(), 0);
+        QCOMPARE(failed.count(), 0);
+        QVERIFY(QFile::exists(dir.filePath("one/a.txt")));
+        QVERIFY(QFile::exists(dir.filePath("two/b.txt")));
+
+        // One taken out of the queue stays where it was; the rest go ahead.
+        for (const QString &name : {"d.txt", "e.txt", "f.txt"})
+            write(name);
+        drop(ops, "d.txt", "one");
+        drop(ops, "e.txt", "two");
+        drop(ops, "f.txt", "three");
+        ops.dequeue(0);
+        QCOMPARE(ops.queue(), QStringList({"Move f.txt to three"}));
+        QTRY_VERIFY(QFile::exists(dir.filePath("three/f.txt")));
+        QTRY_VERIFY(ops.busy().isEmpty());
+        QVERIFY(QFile::exists(dir.filePath("one/d.txt")));
+        QVERIFY(QFile::exists(dir.filePath("e.txt")));
+
+        // Clearing the queue lets go of all that waits, and stopping the
+        // work under way leaves what waits to go ahead.
+        write("g.txt");
+        write("h.txt");
+        drop(ops, "e.txt", "one");
+        drop(ops, "g.txt", "two");
+        drop(ops, "h.txt", "three");
+        QCOMPARE(ops.queued(), 2);
+        ops.clearQueue();
+        QCOMPARE(ops.queued(), 0);
+        QTRY_VERIFY(QFile::exists(dir.filePath("one/e.txt")));
+        QTRY_VERIFY(ops.busy().isEmpty());
+        QVERIFY(QFile::exists(dir.filePath("g.txt")));
+        QVERIFY(QFile::exists(dir.filePath("h.txt")));
+
+        // One that can't be done says so, and the next still goes ahead.
+        drop(ops, "g.txt", "one");
+        drop(ops, "h.txt", "two");
+        QVERIFY(QFile::remove(dir.filePath("h.txt")));
+        write("i.txt");
+        drop(ops, "i.txt", "three");
+        QTRY_VERIFY(QFile::exists(dir.filePath("three/i.txt")));
+        QTRY_VERIFY(ops.busy().isEmpty());
+        QCOMPARE(failed.count(), 1);
+        QVERIFY(failed.first().first().toString().contains("h.txt"));
+    }
+
     void fileOpsDeleteForeverOutsideTheTrash()
     {
         // Shift+Delete deletes for good anywhere: the folder and what's in

@@ -75,6 +75,10 @@ FileOps::FileOps(QObject *parent) : QObject(parent) {
         connect(clipboard, &QClipboard::dataChanged, this, readCut);
     }
     s_everyone << this;
+    // What waited its turn starts once the work ahead of it has finished,
+    // and whatever that went on to has started.
+    connect(this, &FileOps::jobFinished, this, &FileOps::startQueued, Qt::QueuedConnection);
+    connect(this, &FileOps::clashChanged, this, &FileOps::startQueued, Qt::QueuedConnection);
 }
 
 FileOps::~FileOps() {
@@ -92,7 +96,7 @@ void FileOps::deleteWhenDone() {
 }
 
 void FileOps::deleteIfDone() {
-    if (!m_busy.isEmpty() || !m_sideWork.isEmpty())
+    if (!m_busy.isEmpty() || !m_sideWork.isEmpty() || !m_queue.isEmpty())
         return;
     // There's no one left to answer a clash.
     dropClash();
@@ -875,7 +879,7 @@ QStringList FileOps::transfer(const QStringList &paths, const QString &folder, M
 void FileOps::paste(const QString &folder) {
     bool cut = false;
     const QStringList paths = pathsFrom(QGuiApplication::clipboard()->mimeData(), &cut);
-    if (paths.isEmpty() || !idle())
+    if (paths.isEmpty())
         return;
     // Only Delete puts things in the trash, with the note Restore needs.
     if (!QFileInfo(folder).isDir() || inTrash(folder)) {
@@ -884,7 +888,7 @@ void FileOps::paste(const QString &folder) {
     }
     // Cut files are gone from where they were once moved; pasting them
     // again would find nothing, so the clipboard lets go of them.
-    transferInBackground(paths, folder, cut ? Move : Copy, cut);
+    transferOrQueue(paths, folder, cut ? Move : Copy, cut);
 }
 
 bool FileOps::sameDrive(const QString &path, const QString &folder) {
@@ -914,9 +918,65 @@ bool FileOps::canDrop(const QList<QUrl> &urls, const QString &folder) const {
 }
 
 void FileOps::dropInto(const QList<QUrl> &urls, const QString &folder) {
-    if (!canDrop(urls, folder) || !idle())
+    if (!canDrop(urls, folder))
         return;
-    transferInBackground(localPaths(urls), folder, Drop, false);
+    transferOrQueue(localPaths(urls), folder, Drop, false);
+}
+
+// A copy or a move asked for while another is under way waits its turn,
+// as in other file managers, rather than being refused: four files for
+// four folders are dropped one after the other, not one each time the
+// last has finished.
+void FileOps::transferOrQueue(const QStringList &paths, const QString &folder, Mode mode, bool releaseClipboard) {
+    if (m_queue.isEmpty() && m_busy.isEmpty() && !m_pending && canStart(Lane::Files)) {
+        transferInBackground(paths, folder, mode, releaseClipboard);
+        return;
+    }
+    const bool moving = mode == Move || (mode == Drop && sameDrive(paths.first(), folder));
+    const QString into = QFileInfo(folder).fileName().isEmpty() ? folder : QFileInfo(folder).fileName();
+    const QString name = QFileInfo(paths.first()).fileName();
+    const int count = int(paths.size());
+    const QString label = count == 1 ? (moving ? tr("Move %1 to %2") : tr("Copy %1 to %2")).arg(name, into)
+                          : moving   ? tr("Move %Ln items to %1", "", count).arg(into)
+                                     : tr("Copy %Ln items to %1", "", count).arg(into);
+    m_queue << Queued{paths, folder, mode, releaseClipboard, label};
+    emit queuedChanged();
+    startQueued();
+}
+
+void FileOps::startQueued() {
+    while (!m_queue.isEmpty() && m_busy.isEmpty() && !m_pending) {
+        // Held up by another pane's undo, or a drive being written: asked
+        // again shortly, as nothing here says when that ends.
+        if (!canStart(Lane::Files)) {
+            QTimer::singleShot(500, this, &FileOps::startQueued);
+            return;
+        }
+        const Queued next = m_queue.takeFirst();
+        emit queuedChanged();
+        transferInBackground(next.paths, next.folder, next.mode, next.releaseClipboard);
+    }
+}
+
+QStringList FileOps::queue() const {
+    QStringList labels;
+    for (const Queued &queued : m_queue)
+        labels << queued.label;
+    return labels;
+}
+
+void FileOps::dequeue(int index) {
+    if (index < 0 || index >= m_queue.size())
+        return;
+    m_queue.removeAt(index);
+    emit queuedChanged();
+}
+
+void FileOps::clearQueue() {
+    if (m_queue.isEmpty())
+        return;
+    m_queue.clear();
+    emit queuedChanged();
 }
 
 QString FileOps::uriList(const QStringList &paths) const {

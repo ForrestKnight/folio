@@ -506,5 +506,23 @@
   "right-click": "right-click",
   "unknown error": "unknown error",
   "unsupported security scheme": "unsupported security scheme",
-  "“%1” already exists in %2.": "“%1” already exists in %2."
+  "“%1” already exists in %2.": "“%1” already exists in %2.",
+  "Copy %1 to %2": "Copy %1 to %2",
+  "Move %1 to %2": "Move %1 to %2",
+  "Copy %Ln items to %1": {
+    "one": "Copy %Ln item to %1",
+    "other": "Copy %Ln items to %1"
+  },
+  "Move %Ln items to %1": {
+    "one": "Move %Ln item to %1",
+    "other": "Move %Ln items to %1"
+  },
+  "Next: %1": "Next: %1",
+  "Take out of the queue": "Take out of the queue",
+  "and %Ln more": {
+    "one": "and %Ln more",
+    "other": "and %Ln more"
+  },
+  "Show fewer": "Show fewer",
+  "Clear queue": "Clear queue"
 }

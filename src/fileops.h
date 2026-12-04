@@ -28,12 +28,18 @@ class FileOps : public QObject {
     Q_PROPERTY(int cutCount READ cutCount NOTIFY clipboardChanged)
     Q_PROPERTY(QVariantMap clash READ clash NOTIFY clashChanged)
     Q_PROPERTY(QString undoName READ undoName NOTIFY historyChanged)
+    // The copies and moves waiting for the work under way to finish, each
+    // said as what it will do ("Copy a.mov to Footage"), in their order.
+    Q_PROPERTY(QStringList queue READ queue NOTIFY queuedChanged)
+    Q_PROPERTY(int queued READ queued NOTIFY queuedChanged)
 
 public:
     explicit FileOps(QObject *parent = nullptr);
     ~FileOps() override;
 
     QString busy() const { return m_busy; }
+    int queued() const { return int(m_queue.size()); }
+    QStringList queue() const;
     // How far the work under way has got (0..1), or -1 when there is no
     // known fraction yet (idle, measuring folders, or open-ended work).
     qreal progress() const { return m_progress; }
@@ -199,7 +205,12 @@ public:
     Q_INVOKABLE void burn(const QString &image, const QString &id);
 
     // Stops the work under way at the next file; what's done stays done.
+    // What waits behind it still goes ahead: each is let go of on its own.
     Q_INVOKABLE void cancel();
+    // Lets go of the copy or move at `index` of the queue, before it starts.
+    Q_INVOKABLE void dequeue(int index);
+    // Lets go of every one that waits; the work under way carries on.
+    Q_INVOKABLE void clearQueue();
     // Deletes this once the work under way is done, for a pane that's
     // closed: what the work changes still reaches the history.
     void deleteWhenDone();
@@ -315,6 +326,7 @@ signals:
     void activateRequested();
     void clashChanged();
     void historyChanged();
+    void queuedChanged();
     // A drive mounted at `root` is about to be changed: whatever shows a
     // folder on it leaves.
     void releasing(const QString &root);
@@ -359,6 +371,11 @@ private:
     // Copies or moves, first asking about each name that's taken, then off
     // the UI thread, showing how far it's got meanwhile.
     void transferInBackground(const QStringList &paths, const QString &folder, Mode mode, bool releaseClipboard);
+    // The same, but with work already under way here it waits its turn
+    // rather than being refused.
+    void transferOrQueue(const QStringList &paths, const QString &folder, Mode mode, bool releaseClipboard);
+    // Starts the next copy or move that waited, once nothing's in its way.
+    void startQueued();
     void startTransfer(const QStringList &paths, const QString &folder, Mode mode, bool releaseClipboard,
                        const QHash<QString, Choice> &choices = {}, bool duplicating = false);
     // Remembers a change for undo, forgetting what was undone before it.
@@ -374,6 +391,14 @@ private:
 
     QString m_busy;
     qreal m_progress = -1;
+    struct Queued {
+        QStringList paths;
+        QString folder;
+        Mode mode;
+        bool releaseClipboard;
+        QString label;
+    };
+    QList<Queued> m_queue;
     // The clipboard's cut items, read once each time it changes.
     QSet<QString> m_cut;
     std::shared_ptr<Job> m_job;
