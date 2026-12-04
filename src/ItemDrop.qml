@@ -62,8 +62,11 @@ DropArea {
         // The app the files came from hears what was done with them: one
         // that removes what was moved mustn't hear of a move when they
         // were copied (Ctrl held, or onto another drive).
+        // One that offers only a move is told nothing was done to its files,
+        // which is so: they were copied, and are still where they were.
         drop.accept(moved && (drop.supportedActions & Qt.MoveAction) ? Qt.MoveAction
-                    : drop.supportedActions & Qt.CopyAction ? Qt.CopyAction : drop.proposedAction)
+                    : drop.supportedActions & Qt.CopyAction ? Qt.CopyAction
+                    : moved ? drop.proposedAction : Qt.IgnoreAction)
     }
 
     SpringOpen {

@@ -2099,10 +2099,12 @@ private slots:
                     property string docsPath: ""
                     property var leftCalls: []
                     property var rightCalls: []
+                    // Whether the stand-in file work says a drop moved every file.
+                    property bool moves: true
                     property QtObject fileOps: QtObject {
                         function canDrop(urls, folder) { win.leftCalls = win.leftCalls.concat(["canDrop:" + folder]); return true }
                         function dropInto(urls, folder) { win.leftCalls = win.leftCalls.concat(["dropInto:" + folder]) }
-                        function dropMoves(urls, folder) { return true }
+                        function dropMoves(urls, folder) { return win.moves }
                         function hoverDrop(urls, folder) {}
                         function leaveDrop(folder) {}
                         function localPaths(urls) { return urls.map(u => u.toString().replace("file:" + "/" + "/", "")) }
@@ -2111,7 +2113,7 @@ private slots:
                     property QtObject rightOps: QtObject {
                         function canDrop(urls, folder) { win.rightCalls = win.rightCalls.concat(["canDrop:" + folder]); return true }
                         function dropInto(urls, folder) { win.rightCalls = win.rightCalls.concat(["dropInto:" + folder]) }
-                        function dropMoves(urls, folder) { return true }
+                        function dropMoves(urls, folder) { return win.moves }
                         function hoverDrop(urls, folder) {}
                         function leaveDrop(folder) {}
                         function localPaths(urls) { return urls.map(u => u.toString().replace("file:" + "/" + "/", "")) }
@@ -2176,16 +2178,19 @@ private slots:
             QTRY_VERIFY((trashRow = rowNamed("Trash")) != nullptr);
             QTRY_VERIFY(docsRow->height() > 0 && trashRow->height() > 0);
 
-            auto dropFileOn = [&](QQuickItem *row) {
+            // What the drop told the app the files came from.
+            Qt::DropAction answered = Qt::IgnoreAction;
+            auto dropFileOn = [&](QQuickItem *row, Qt::DropActions offered = Qt::MoveAction) {
                 QMimeData data;
                 data.setUrls({QUrl::fromLocalFile(samplePath)});
                 const QPointF at = row->mapToItem(window->contentItem(), QPointF(row->width() / 2.0, row->height() / 2.0));
-                QDragEnterEvent enter(at, Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
+                QDragEnterEvent enter(at, offered, &data, Qt::LeftButton, Qt::NoModifier);
                 QGuiApplication::sendEvent(window, &enter);
                 QVERIFY(enter.isAccepted());
-                QDropEvent drop(at, Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
+                QDropEvent drop(at, offered, &data, Qt::LeftButton, Qt::NoModifier);
                 QGuiApplication::sendEvent(window, &drop);
                 QVERIFY(drop.isAccepted());
+                answered = drop.dropAction();
             };
 
             dropFileOn(docsRow);
@@ -2193,6 +2198,21 @@ private slots:
                      qPrintable(window->property("leftCalls").toStringList().join(", ")));
             QVERIFY(window->property("rightCalls").toStringList().contains("canDrop:" + docsPath));
             QVERIFY(window->property("rightCalls").toStringList().contains("dropInto:" + docsPath));
+            // Moved, the source hears of a move.
+            QCOMPARE(answered, Qt::MoveAction);
+
+            // Copied (Ctrl held, or onto another drive), a source that
+            // offers both hears of a copy, and one that offers only a move
+            // hears that nothing was done to its files: it never removes
+            // originals that were only copied.
+            window->setProperty("moves", false);
+            dropFileOn(docsRow, Qt::MoveAction | Qt::CopyAction);
+            QCOMPARE(answered, Qt::CopyAction);
+            dropFileOn(docsRow, Qt::MoveAction);
+            QCOMPARE(answered, Qt::IgnoreAction);
+            window->setProperty("moves", true);
+            dropFileOn(docsRow, Qt::MoveAction | Qt::CopyAction);
+            QCOMPARE(answered, Qt::MoveAction);
 
             dropFileOn(trashRow);
             QVERIFY2(window->property("leftCalls").toStringList().isEmpty(),
