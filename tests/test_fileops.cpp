@@ -858,6 +858,22 @@ private slots:
         model.recount();
         QTRY_COMPARE(count("one"), 1);
         QCOMPARE(count("two"), 0);
+
+        // Asked for while a count is still under way, the recount waits for
+        // it rather than racing it: the count that ends up shown is the one
+        // taken last, not an older one handed in late.
+        QFile second(dir.filePath("two/b.txt"));
+        QVERIFY(second.open(QIODevice::WriteOnly));
+        second.close();
+        model.recount();
+        QFile third(dir.filePath("two/c.txt"));
+        QVERIFY(third.open(QIODevice::WriteOnly));
+        third.close();
+        model.recount();
+        QTRY_COMPARE(count("two"), 2);
+        QTest::qWait(100);
+        QCOMPARE(count("two"), 2);
+        QCOMPARE(count("one"), 1);
     }
 
     void fileOpsDeleteForeverOutsideTheTrash()

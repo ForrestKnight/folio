@@ -285,6 +285,10 @@ private:
     QVariantList m_items;
     QStringList m_filter;
     quint64 m_generation = 0;
+    // The counts of folders under way, and whether a recount waits for
+    // them to finish (see recount).
+    int m_counting = 0;
+    bool m_recountWaiting = false;
     // The newest listing's generation, shared with the background listing,
     // search and folder counts, so work that's been overtaken (more typing,
     // another folder, the model gone) stops early.

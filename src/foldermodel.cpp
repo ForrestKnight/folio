@@ -1459,6 +1459,13 @@ void FolderModel::reload() {
 // Counts the folders shown over again: what a copy or a move put in one,
 // or took out of it, isn't a change to the folder that lists it.
 void FolderModel::recount() {
+    // One count at a time: a count still under way may hold a folder's
+    // count from before the change, to hand in after this one's. It's
+    // counted again once that's finished instead.
+    if (m_counting > 0) {
+        m_recountWaiting = true;
+        return;
+    }
     countFolders(m_generation, true);
 }
 
@@ -1478,6 +1485,7 @@ void FolderModel::countFolders(quint64 generation, bool again) {
         return;
 
     const bool showHidden = m_showHidden;
+    ++m_counting;
     auto *watcher = new QFutureWatcher<QVector<FolderRef>>(this);
     connect(watcher, &QFutureWatcherBase::resultsReadyAt, this, [this, watcher, generation](int from, int to) {
         if (generation != m_generation)
@@ -1504,9 +1512,15 @@ void FolderModel::countFolders(quint64 generation, bool again) {
     });
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, generation] {
         watcher->deleteLater();
-        if (generation != m_generation)
-            return;
-        remember();
+        --m_counting;
+        if (generation == m_generation)
+            remember();
+        // A recount asked for meanwhile goes ahead now, over the listing
+        // shown by now.
+        if (m_recountWaiting && m_counting == 0) {
+            m_recountWaiting = false;
+            countFolders(m_generation, true);
+        }
     });
     const auto latest = m_latest;
     watcher->setFuture(QtConcurrent::run([folders, showHidden, latest, generation](QPromise<QVector<FolderRef>> &promise) mutable {
