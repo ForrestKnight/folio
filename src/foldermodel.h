@@ -111,6 +111,7 @@ public:
     void classBegin() override;
     void componentComplete() override;
     Q_INVOKABLE void reload();
+    Q_INVOKABLE void recount();
     Q_INVOKABLE QVariantMap get(int row) const;
     Q_INVOKABLE int indexOf(const QString &name) const;
     // By path, for Recents, where two files from different folders can
@@ -252,7 +253,7 @@ private:
     void remember();
     static bool sameListing(const QVector<Entry> &a, const QVector<Entry> &b);
     void setError(const QString &error);
-    void countFolders(quint64 generation);
+    void countFolders(quint64 generation, bool again = false);
 
     QString m_path;
     QVector<Entry> m_entries;

@@ -837,6 +837,29 @@ private slots:
         QTRY_VERIFY(ops.busy().isEmpty());
     }
 
+    // A folder shown is counted again when asked, as it is once file
+    // work finishes: what's put in it isn't a change to the folder that
+    // lists it, so nothing else says its count is out of date.
+    void foldersShownAreCountedAgain()
+    {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkdir("one"));
+        QVERIFY(QDir(dir.path()).mkdir("two"));
+        FolderModel model;
+        model.setPath(dir.path());
+        QTRY_COMPARE(model.rowCount(), 2);
+        const auto count = [&](const QString &name) { return model.get(model.indexOf(name)).value("itemCount").toInt(); };
+        QTRY_COMPARE(count("one"), 0);
+        QTRY_COMPARE(count("two"), 0);
+
+        QFile file(dir.filePath("one/a.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        model.recount();
+        QTRY_COMPARE(count("one"), 1);
+        QCOMPARE(count("two"), 0);
+    }
+
     void fileOpsDeleteForeverOutsideTheTrash()
     {
         // Shift+Delete deletes for good anywhere: the folder and what's in

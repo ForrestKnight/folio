@@ -1456,7 +1456,13 @@ void FolderModel::reload() {
     }));
 }
 
-void FolderModel::countFolders(quint64 generation) {
+// Counts the folders shown over again: what a copy or a move put in one,
+// or took out of it, isn't a change to the folder that lists it.
+void FolderModel::recount() {
+    countFolders(m_generation, true);
+}
+
+void FolderModel::countFolders(quint64 generation, bool again) {
     struct FolderRef {
         int row;
         QString path;
@@ -1466,7 +1472,7 @@ void FolderModel::countFolders(quint64 generation) {
     // counting was overtaken by a re-read (and so remembered without them).
     QVector<FolderRef> folders;
     for (int row = 0; row < m_entries.size(); ++row)
-        if (m_entries[row].isDir && m_entries[row].itemCount < 0)
+        if (m_entries[row].isDir && (again || m_entries[row].itemCount < 0))
             folders.push_back({row, m_entries[row].path, -1});
     if (folders.isEmpty())
         return;
@@ -1482,7 +1488,7 @@ void FolderModel::countFolders(quint64 generation) {
                 int row = summary.row;
                 if (row < 0 || row >= m_entries.size() || m_entries[row].path != summary.path)
                     row = indexOfPath(summary.path);
-                if (row < 0)
+                if (row < 0 || m_entries[row].itemCount == summary.count)
                     continue;
                 m_entries[row].itemCount = summary.count;
                 updated.push_back(row);
