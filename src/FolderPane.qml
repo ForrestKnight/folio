@@ -687,6 +687,29 @@ FocusScope {
         onCloseRequested: pane.closeRequested()
     }
 
+    // What letting go of the files dragged over a folder would do: copy
+    // or move, which Ctrl and Shift choose between.
+    Rectangle {
+        objectName: "dropHint"
+        visible: !!fileOps.dropHint
+        z: 10
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 24
+        width: dropHintText.implicitWidth + 28
+        height: dropHintText.implicitHeight + 14
+        radius: Math.min(height / 2, theme.radius)
+        color: theme.background
+        border.width: 1
+        border.color: theme.accent
+        FolioText {
+            id: dropHintText
+            anchors.centerIn: parent
+            text: fileOps.dropHint || ""
+            color: theme.brightForeground
+        }
+    }
+
     // With two panes, a line along the top marks the one keys go to.
     Rectangle {
         visible: !!pane.host && pane.host.split

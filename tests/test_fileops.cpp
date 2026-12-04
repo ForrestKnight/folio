@@ -1,5 +1,8 @@
 #include "test_helpers.h"
 
+#include <QDragLeaveEvent>
+#include <QWindow>
+
 #include <QClipboard>
 #include <QEventLoopLocker>
 #include <QMimeData>
@@ -835,6 +838,43 @@ private slots:
         QCOMPARE(failed.last().first().toString(), QString("Try again once the work under way is done."));
         QCOMPARE(mode(script), 0644u);
         QTRY_VERIFY(ops.busy().isEmpty());
+    }
+
+    // Ctrl and Shift choose what a drop does, and the window says which
+    // while files are held over a folder.
+    void dropsCopyOrMoveByTheKeysHeld()
+    {
+        QCOMPARE(FileOps::dropMode(Qt::NoModifier), FileOps::Drop);
+        QCOMPARE(FileOps::dropMode(Qt::ControlModifier), FileOps::Copy);
+        QCOMPARE(FileOps::dropMode(Qt::ShiftModifier), FileOps::Move);
+        QCOMPARE(FileOps::dropHintFor(false, "/home/me/Pictures"), QString("Copy to Pictures"));
+        QCOMPARE(FileOps::dropHintFor(true, "/home/me/Pictures"), QString("Move to Pictures"));
+
+        // Held over a folder on the same drive with no key down, a drop
+        // would move; the hint goes when the drag leaves.
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkdir("into"));
+        QFile file(dir.filePath("a.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        FileOps ops;
+        QSignalSpy hinted(&ops, &FileOps::dropHintChanged);
+        ops.hoverDrop({QUrl::fromLocalFile(dir.filePath("a.txt"))}, dir.filePath("into"));
+        QCOMPARE(ops.dropHint(), QString("Move to into"));
+        ops.leaveDrop(dir.filePath("elsewhere"));
+        QCOMPARE(ops.dropHint(), QString("Move to into"));
+        ops.leaveDrop(dir.filePath("into"));
+        QCOMPARE(ops.dropHint(), QString());
+        QCOMPARE(hinted.count(), 2);
+
+        // A drag that ends (cancelled, or carried out of the window) ends
+        // the hint, though what it was held over never said it left.
+        ops.hoverDrop({QUrl::fromLocalFile(dir.filePath("a.txt"))}, dir.filePath("into"));
+        QCOMPARE(ops.dropHint(), QString("Move to into"));
+        QWindow window;
+        QDragLeaveEvent leave;
+        QGuiApplication::sendEvent(&window, &leave);
+        QCOMPARE(ops.dropHint(), QString());
     }
 
     void fileOpsDeleteForeverOutsideTheTrash()

@@ -75,6 +75,8 @@ FileOps::FileOps(QObject *parent) : QObject(parent) {
         connect(clipboard, &QClipboard::dataChanged, this, readCut);
     }
     s_everyone << this;
+    m_hoverKeys.setInterval(100);
+    connect(&m_hoverKeys, &QTimer::timeout, this, &FileOps::refreshDropHint);
 }
 
 FileOps::~FileOps() {
@@ -913,10 +915,71 @@ bool FileOps::canDrop(const QList<QUrl> &urls, const QString &folder) const {
     return any;
 }
 
+FileOps::Mode FileOps::dropMode(Qt::KeyboardModifiers modifiers) {
+    return modifiers & Qt::ControlModifier ? Copy : modifiers & Qt::ShiftModifier ? Move : Drop;
+}
+
+// Dropped, files move within a drive and are copied to another, as in
+// other file managers; Ctrl held copies either way, and Shift moves.
 void FileOps::dropInto(const QList<QUrl> &urls, const QString &folder) {
     if (!canDrop(urls, folder) || !idle())
         return;
-    transferInBackground(localPaths(urls), folder, Drop, false);
+    transferInBackground(localPaths(urls), folder, dropMode(QGuiApplication::queryKeyboardModifiers()), false);
+}
+
+QString FileOps::dropHintFor(bool moving, const QString &folder) {
+    const QString name = QFileInfo(folder).fileName();
+    return moving ? tr("Move to %1").arg(name.isEmpty() ? folder : name)
+                  : tr("Copy to %1").arg(name.isEmpty() ? folder : name);
+}
+
+void FileOps::hoverDrop(const QList<QUrl> &urls, const QString &folder) {
+    if (folder != m_hoverFolder || urls != m_hoverUrls) {
+        m_hoverUrls = urls;
+        m_hoverFolder = folder;
+        const QStringList paths = localPaths(urls);
+        m_hoverSameDrive = !paths.isEmpty() && sameDrive(paths.first(), folder);
+    }
+    // The keys are asked about while the drag is held here: nothing says
+    // when one goes down mid-drag.
+    if (!m_hoverKeys.isActive()) {
+        m_hoverKeys.start();
+        qApp->installEventFilter(this);
+    }
+    refreshDropHint();
+}
+
+void FileOps::leaveDrop(const QString &folder) {
+    if (folder == m_hoverFolder)
+        endHover();
+}
+
+void FileOps::endHover() {
+    if (m_hoverFolder.isEmpty())
+        return;
+    m_hoverKeys.stop();
+    qApp->removeEventFilter(this);
+    m_hoverUrls.clear();
+    m_hoverFolder.clear();
+    refreshDropHint();
+}
+
+bool FileOps::eventFilter(QObject *, QEvent *event) {
+    if (event->type() == QEvent::DragLeave || event->type() == QEvent::Drop)
+        endHover();
+    return false;
+}
+
+void FileOps::refreshDropHint() {
+    QString hint;
+    if (!m_hoverFolder.isEmpty()) {
+        const Mode mode = dropMode(QGuiApplication::queryKeyboardModifiers());
+        hint = dropHintFor(mode == Move || (mode == Drop && m_hoverSameDrive), m_hoverFolder);
+    }
+    if (hint == m_dropHint)
+        return;
+    m_dropHint = hint;
+    emit dropHintChanged();
 }
 
 QString FileOps::uriList(const QStringList &paths) const {

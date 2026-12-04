@@ -1,7 +1,8 @@
 import QtQuick
 
 // Files dropped on a folder (a row, a tile or a sidebar place) land inside it,
-// or in the trash when `trashes` is set. Holding files over a folder springs it
+// or in the trash when `trashes` is set: moved within a drive and copied to
+// another, or as Ctrl (copy) and Shift (move) say. Holding files over a folder springs it
 // open after a second, blinking its highlight on the way.
 DropArea {
     id: area
@@ -22,10 +23,30 @@ DropArea {
     enabled: folder.length > 0 || trashes
     keys: ["text/uri-list"]
 
+    // What a drop here would do is said in the window while it's held
+    // here: copy or move, as Ctrl and Shift choose.
     onEntered: (drag) => {
         drag.accepted = trashes ? drag.hasUrls : ops.canDrop(drag.urls, folder)
+        if (drag.accepted && !trashes) {
+            hovering = folder
+            ops.hoverDrop(drag.urls, folder)
+        }
     }
+    // The folder the hint was last given for: taken back when the drag
+    // leaves, and when this goes or is given another folder under it (a
+    // folder springing open replaces the view), which nothing else says.
+    property string hovering: ""
+    function unhover() {
+        if (hovering.length === 0)
+            return
+        ops.leaveDrop(hovering)
+        hovering = ""
+    }
+    onExited: unhover()
+    onFolderChanged: unhover()
+    Component.onDestruction: unhover()
     onDropped: (drop) => {
+        unhover()
         if (trashes) {
             if (!drop.hasUrls)
                 return

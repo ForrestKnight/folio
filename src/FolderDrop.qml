@@ -36,9 +36,21 @@ DropArea {
     }
 
     keys: ["text/uri-list"]
-    onEntered: (drag) => { drag.accepted = takes(drag) }
-    onPositionChanged: (drag) => { drag.accepted = takes(drag) }
+    // What a drop here would do is said in the window while it's held
+    // here: copy or move, as Ctrl and Shift choose.
+    function hover(drag) {
+        drag.accepted = takes(drag)
+        if (drag.accepted)
+            fileOps.hoverDrop(drag.urls, folder)
+        else
+            fileOps.leaveDrop(folder)
+    }
+    onEntered: (drag) => hover(drag)
+    onPositionChanged: (drag) => hover(drag)
+    onExited: fileOps.leaveDrop(folder)
+    Component.onDestruction: fileOps.leaveDrop(folder)
     onDropped: (drop) => {
+        fileOps.leaveDrop(folder)
         if (!takes(drop))
             return
         fileOps.dropInto(drop.urls, folder)
