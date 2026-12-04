@@ -361,6 +361,15 @@ FocusScope {
         }
         function onFailed(message) { backend.showMessage(message) }
         function onNotice(notice) { backend.showNotice(notice) }
+        // Work starting takes the last problem's place in the banner: a
+        // copy tried again isn't hidden under the one that failed.
+        property bool working: false
+        function onBusyChanged() {
+            const now = fileOps.busy.length > 0
+            if (now && !working)
+                backend.dismissMessage()
+            working = now
+        }
         function onActivateRequested() { if (pane.host) { pane.host.raise(); pane.host.requestActivate() } }
         // Work done (a folder of home's trashed, say) shows in the sidebar
         // at once, not at its next look in 15 seconds.
