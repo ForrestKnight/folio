@@ -92,14 +92,19 @@ void FileOps::deleteWhenDone() {
     // to (an extraction placing what it unpacked) has started.
     connect(this, &FileOps::busyChanged, this, &FileOps::deleteIfDone, Qt::QueuedConnection);
     connect(this, &FileOps::jobFinished, this, &FileOps::deleteIfDone, Qt::QueuedConnection);
+    connect(this, &FileOps::queuedChanged, this, &FileOps::deleteIfDone, Qt::QueuedConnection);
     deleteIfDone();
 }
 
 void FileOps::deleteIfDone() {
-    if (!m_busy.isEmpty() || !m_sideWork.isEmpty() || !m_queue.isEmpty())
+    if (!m_busy.isEmpty() || !m_sideWork.isEmpty())
         return;
-    // There's no one left to answer a clash.
+    // There's no one left to answer a clash: what it asked about is let go
+    // of, and what waits behind it goes ahead, to be looked at again here
+    // as each begins and ends.
     dropClash();
+    if (!m_queue.isEmpty())
+        return;
     deleteLater();
 }
 
@@ -923,6 +928,8 @@ void FileOps::dropInto(const QList<QUrl> &urls, const QString &folder) {
     transferOrQueue(localPaths(urls), folder, Drop, false);
 }
 
+static QStringList transferPaths(const QStringList &paths, const QString &folder);
+
 // A copy or a move asked for while another is under way waits its turn,
 // as in other file managers, rather than being refused: four files for
 // four folders are dropped one after the other, not one each time the
@@ -946,15 +953,20 @@ void FileOps::transferOrQueue(const QStringList &paths, const QString &folder, M
 
 void FileOps::startQueued() {
     while (!m_queue.isEmpty() && m_busy.isEmpty() && !m_pending) {
-        // Held up by another pane's undo, or a drive being written: asked
-        // again shortly, as nothing here says when that ends.
-        if (!canStart(Lane::Files)) {
+        // Held up by another pane's undo, a drive being written, or work
+        // still going on over the same items (a delete begun beside the
+        // work before this, another pane's copy): asked again shortly, as
+        // nothing here says when that ends.
+        const Queued &waiting = m_queue.first();
+        if (!canStart(Lane::Files) || overlapsActiveWork(transferPaths(waiting.paths, waiting.folder))) {
             QTimer::singleShot(500, this, &FileOps::startQueued);
             return;
         }
+        // Begun before it's said to have left the queue, so the banner
+        // has the work to show by the time nothing waits.
         const Queued next = m_queue.takeFirst();
-        emit queuedChanged();
         transferInBackground(next.paths, next.folder, next.mode, next.releaseClipboard);
+        emit queuedChanged();
     }
 }
 

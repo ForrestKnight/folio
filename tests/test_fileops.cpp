@@ -910,6 +910,154 @@ private slots:
         QVERIFY(failed.first().first().toString().contains("h.txt"));
     }
 
+    // A paste queues as a drop does, copying or moving as the clipboard
+    // says; Cancel stops the work under way only, and what waits behind it
+    // still goes ahead; and the queue is said to be empty only once the
+    // last of it has begun, so the banner never has nothing to show
+    // between one and the next.
+    void pastesQueueAndCancelStopsOnlyTheWorkUnderWay()
+    {
+        QTemporaryDir dir;
+        for (const QString &name : {"a.txt", "b.txt", "c.txt"})
+            write(dir.filePath(name), "x");
+        for (const QString &name : {"one", "two", "three"})
+            QVERIFY(QDir(dir.path()).mkdir(name));
+        // Copying a pipe waits for whoever writes to it, which holds the
+        // first paste under way for as long as the test needs.
+        const QByteArray pipe = QFile::encodeName(dir.filePath("pipe"));
+        QVERIFY(mkfifo(pipe.constData(), 0600) == 0);
+        QClipboard *clipboard = QGuiApplication::clipboard();
+        const auto onClipboard = [&](const QString &name, bool cut) {
+            clipboard->setMimeData(FileOps::mimeDataFor({dir.filePath(name)}, cut));
+        };
+
+        FileOps ops;
+        QSignalSpy failed(&ops, &FileOps::failed);
+        // Whether work was under way each time the queue was said to be empty.
+        QList<bool> busyWhenEmptied;
+        connect(&ops, &FileOps::queuedChanged, &ops, [&] {
+            if (ops.queued() == 0)
+                busyWhenEmptied << !ops.busy().isEmpty();
+        });
+        onClipboard("pipe", false);
+        ops.paste(dir.filePath("one"));
+        QVERIFY(!ops.busy().isEmpty());
+
+        onClipboard("b.txt", false);
+        ops.paste(dir.filePath("two"));
+        onClipboard("c.txt", true);
+        ops.paste(dir.filePath("three"));
+        ops.dropInto({QUrl::fromLocalFile(dir.filePath("a.txt"))}, dir.filePath("three"));
+        QCOMPARE(ops.queue(), QStringList({"Copy b.txt to two", "Move c.txt to three", "Move a.txt to three"}));
+        QCOMPARE(failed.count(), 0);
+
+        // Stopped, the pipe's copy ends; the three behind it are done.
+        ops.cancel();
+        QCOMPARE(ops.queued(), 3);
+        QTRY_VERIFY(QFile::exists(dir.filePath("three/a.txt")));
+        QTRY_VERIFY(ops.busy().isEmpty());
+        QCOMPARE(ops.queued(), 0);
+        // Copied, b.txt is in both places; cut, c.txt has moved, and the
+        // clipboard has let go of it.
+        QVERIFY(QFile::exists(dir.filePath("two/b.txt")));
+        QVERIFY(QFile::exists(dir.filePath("b.txt")));
+        QVERIFY(QFile::exists(dir.filePath("three/c.txt")));
+        QVERIFY(!QFile::exists(dir.filePath("c.txt")));
+        QVERIFY(!clipboard->mimeData() || !clipboard->mimeData()->hasUrls());
+        QVERIFY(!QFileInfo::exists(dir.filePath("one/pipe")));
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(busyWhenEmptied, QList<bool>({true}));
+    }
+
+    // A pane closed with copies waiting lets them finish: one that asks
+    // about a name that's taken has no one left to answer, so it's let go
+    // of, and what waits behind it still goes ahead before the pane's file
+    // work is done with.
+    void closedPaneFinishesItsQueue()
+    {
+        QTemporaryDir dir;
+        for (const QString &name : {"b.txt", "c.txt"})
+            write(dir.filePath(name), "new");
+        for (const QString &name : {"one", "two", "three"})
+            QVERIFY(QDir(dir.path()).mkdir(name));
+        write(dir.filePath("two/b.txt"), "taken");
+        const QByteArray pipe = QFile::encodeName(dir.filePath("pipe"));
+        QVERIFY(mkfifo(pipe.constData(), 0600) == 0);
+
+        QPointer<FileOps> ops = new FileOps;
+        QGuiApplication::clipboard()->setMimeData(FileOps::mimeDataFor({dir.filePath("pipe")}, false));
+        ops->paste(dir.filePath("one"));
+        QVERIFY(!ops->busy().isEmpty());
+        ops->dropInto({QUrl::fromLocalFile(dir.filePath("b.txt"))}, dir.filePath("two"));
+        ops->dropInto({QUrl::fromLocalFile(dir.filePath("c.txt"))}, dir.filePath("three"));
+        QCOMPARE(ops->queued(), 2);
+
+        ops->deleteWhenDone();
+        QVERIFY(ops);
+        ops->cancel();
+        QTRY_VERIFY(QFile::exists(dir.filePath("three/c.txt")));
+        QTRY_VERIFY(!ops);
+        // The one that clashed was let go of: neither file was touched.
+        QVERIFY(QFile::exists(dir.filePath("b.txt")));
+        QFile taken(dir.filePath("two/b.txt"));
+        QVERIFY(taken.open(QIODevice::ReadOnly));
+        QCOMPARE(taken.readAll(), QByteArray("taken"));
+    }
+
+    // What waits doesn't start over items other work is still going on
+    // over (another pane's copy into the folder it moves, a delete begun
+    // beside the work before it): it waits for that to finish.
+    void queuedWorkWaitsForWorkOverTheSameItems()
+    {
+        QTemporaryDir dir;
+        for (const QString &name : {"box", "one", "three"})
+            QVERIFY(QDir(dir.path()).mkdir(name));
+        const QByteArray held = QFile::encodeName(dir.filePath("held"));
+        const QByteArray other = QFile::encodeName(dir.filePath("other"));
+        QVERIFY(mkfifo(held.constData(), 0600) == 0);
+        QVERIFY(mkfifo(other.constData(), 0600) == 0);
+        QClipboard *clipboard = QGuiApplication::clipboard();
+        // Lets a pipe's copy finish: its writer opens once it's read, and closes.
+        const auto release = [](const QByteArray &pipe) {
+            int writer = -1;
+            if (!QTest::qWaitFor([&] { return (writer = open(pipe.constData(), O_WRONLY | O_NONBLOCK)) >= 0; }))
+                return false;
+            close(writer);
+            return true;
+        };
+
+        // Another pane copies into box, and is held there.
+        FileOps elsewhere;
+        clipboard->setMimeData(FileOps::mimeDataFor({dir.filePath("other")}, false));
+        elsewhere.paste(dir.filePath("box"));
+        QVERIFY(!elsewhere.busy().isEmpty());
+
+        // Here, moving box waits behind a copy that's held too.
+        FileOps ops;
+        clipboard->setMimeData(FileOps::mimeDataFor({dir.filePath("held")}, false));
+        ops.paste(dir.filePath("one"));
+        QVERIFY(!ops.busy().isEmpty());
+        ops.dropInto({QUrl::fromLocalFile(dir.filePath("box"))}, dir.filePath("three"));
+        QCOMPARE(ops.queued(), 1);
+
+        // The copy here ends, but box is still being copied into: it stays.
+        QVERIFY(release(held));
+        QTRY_VERIFY(ops.busy().isEmpty());
+        QTest::qWait(700);
+        QCOMPARE(ops.queued(), 1);
+        QVERIFY(QFileInfo(dir.filePath("box")).isDir());
+        QVERIFY(!elsewhere.busy().isEmpty());
+
+        // Once that's finished, box moves, with what was copied into it.
+        QVERIFY(release(other));
+        QTRY_VERIFY(elsewhere.busy().isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(dir.filePath("three/box")).isDir(), 3000);
+        QTRY_VERIFY(ops.busy().isEmpty());
+        QCOMPARE(ops.queued(), 0);
+        QVERIFY(!QFileInfo::exists(dir.filePath("box")));
+        QVERIFY(QFileInfo::exists(dir.filePath("three/box/other")));
+    }
+
     void fileOpsDeleteForeverOutsideTheTrash()
     {
         // Shift+Delete deletes for good anywhere: the folder and what's in

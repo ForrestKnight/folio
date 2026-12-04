@@ -223,6 +223,10 @@ FocusScope {
     // the banner says, narrows a selection of several back to the cursor,
     // then ends a search.
     Shortcut { sequence: "Escape"; enabled: pane.keys && fileOps.busy.length > 0; onActivated: fileOps.cancel() }
+    // The banner's buttons stay out of the keyboard's way, as Cancel does:
+    // Escape stops the work under way, and with Shift, lets go of all that
+    // waits behind it.
+    Shortcut { sequence: "Shift+Escape"; enabled: pane.keys && (fileOps.queued || 0) > 0; onActivated: fileOps.clearQueue() }
     Shortcut {
         sequence: "Escape"
         enabled: pane.keys && fileOps.busy.length === 0
@@ -646,6 +650,9 @@ FocusScope {
             implicitHeight: queueList.rowHeight
             visible: queueList.folds
             color: foldMouse.containsMouse ? Qt.alpha(theme.accent, 0.10) : Qt.alpha(theme.accent, 0.05)
+            Accessible.role: Accessible.Button
+            Accessible.name: queueList.open ? qsTr("Show fewer") : qsTr("Show the whole queue")
+            Accessible.onPressAction: queueList.open = !queueList.open
             MouseArea {
                 id: foldMouse
                 anchors.fill: parent

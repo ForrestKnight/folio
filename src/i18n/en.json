@@ -524,5 +524,7 @@
     "other": "and %Ln more"
   },
   "Show fewer": "Show fewer",
-  "Clear queue": "Clear queue"
+  "Clear queue": "Clear queue",
+  "Show the whole queue": "Show the whole queue",
+  "Clear what waits behind it": "Clear what waits behind it"
 }
