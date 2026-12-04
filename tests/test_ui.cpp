@@ -334,7 +334,14 @@ private slots:
         QGuiApplication::sendEvent(window, &hold);
         QVERIFY(hold.isAccepted());
         QVERIFY(crumb->property("lit").toBool());
+        // Never asked to open, and never blinking on the way to it, for
+        // the whole of the second and more a folder in the view takes.
+        QSignalSpy opened(crumb, SIGNAL(opened()));
+        QSignalSpy blinked(crumb, SIGNAL(litChanged()));
+        QVERIFY(opened.isValid() && blinked.isValid());
         QTest::qWait(1300);
+        QCOMPARE(opened.count(), 0);
+        QCOMPARE(blinked.count(), 0);
         QCOMPARE(backend.path(), home.filePath("one/two"));
         QVERIFY(crumb->property("lit").toBool());
         QDragLeaveEvent leave;
