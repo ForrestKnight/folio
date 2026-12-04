@@ -259,11 +259,20 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(root->property("opened").toInt(), 1, 1500);
     }
 
+    void filesDropIntoAFolderSprungOpen_data()
+    {
+        QTest::addColumn<QString>("viewType");
+        QTest::newRow("grid") << QString("FolderGrid");
+        QTest::newRow("list") << QString("FolderList");
+        QTest::newRow("columns") << QString("FolderColumns");
+    }
+
     // Files held over a folder until it springs open, then let go of
     // without moving on, land in it: the view that took the folder's place
     // under the pointer hears of the drag it never saw arrive.
     void filesDropIntoAFolderSprungOpen()
     {
+        QFETCH(QString, viewType);
         QTemporaryDir home;
         QDir(home.path()).mkpath("folder");
         write(home.filePath("notes.txt"), "x");
@@ -282,21 +291,36 @@ private slots:
         engine.rootContext()->setContextProperty("plugins", QVariantMap{{"views", QVariantMap{}}});
         engine.addImageProvider("thumb", new ThumbnailProvider(&thumbnails));
         QQmlComponent component(&engine);
-        component.setData(R"(
+        // The grid and the list lie over the pane's drop area for empty
+        // space, as in FolderPane; the columns have one of their own each.
+        component.setData(QString(R"(
             import QtQuick
             Window {
                 width: 640; height: 480; visible: true
-                FolderGrid { id: grid; anchors.fill: parent }
-                FolderDrop { anchors.fill: parent; z: -1; folder: backend.path; items: grid }
+                %1 { id: folderView; anchors.fill: parent }
+                %2
             }
-        )", QUrl::fromLocalFile(sourceFolder() + "/SpringDropTest.qml"));
+        )").arg(viewType, viewType == "FolderColumns" ? ""
+                : "FolderDrop { anchors.fill: parent; z: -1; folder: backend.path; items: folderView }").toUtf8(),
+                          QUrl::fromLocalFile(sourceFolder() + "/SpringDropTest.qml"));
         std::unique_ptr<QObject> root(component.create());
         QVERIFY2(root, qPrintable(component.errorString()));
         auto *window = qobject_cast<QQuickWindow *>(root.get());
         QVERIFY(QTest::qWaitForWindowExposed(window));
 
-        // Over the folder's tile, the first in the grid.
-        const QPointF at(100, 80);
+        // Over the folder's tile or row, wherever the view puts it.
+        const QString folderPath = home.filePath("folder");
+        const std::function<QQuickItem *(QQuickItem *)> find = [&](QQuickItem *in) {
+            if (in->isVisible() && in->property("isDir").toBool() && in->property("path").toString() == folderPath)
+                return in;
+            for (QQuickItem *child : in->childItems())
+                if (QQuickItem *found = find(child))
+                    return found;
+            return static_cast<QQuickItem *>(nullptr);
+        };
+        QQuickItem *item = nullptr;
+        QTRY_VERIFY((item = find(window->contentItem())) != nullptr);
+        const QPointF at = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
         QMimeData data;
         data.setUrls({QUrl::fromLocalFile(home.filePath("notes.txt"))});
         QDragEnterEvent enter(at, Qt::CopyAction | Qt::LinkAction, &data, Qt::LeftButton, Qt::NoModifier);
