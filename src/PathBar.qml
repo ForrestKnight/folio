@@ -1,7 +1,8 @@
 import QtQuick
 import QtQuick.Layouts
 
-// The breadcrumb path from the left edge. The buttons for how a folder is
+// The breadcrumb path from the left edge; its folders take dropped
+// files. The buttons for how a folder is
 // shown are at the foot of the sidebar, clear of a titlebar's own. Back and
 // forward are keys (Alt+← / Alt+→) and the mouse's thumb buttons.
 Rectangle {
@@ -183,9 +184,31 @@ Rectangle {
                         }
                         FolioText {
                             text: crumb.modelData.name
-                            color: crumb.last ? theme.brightForeground : crumbMouse.containsMouse ? theme.foreground : theme.secondaryForeground
+                            color: crumb.last || crumbDrop.lit ? theme.brightForeground : crumbMouse.containsMouse ? theme.foreground : theme.secondaryForeground
                             size: 14
                             font.weight: crumb.last ? Font.DemiBold : Font.Normal
+                            // Files dropped on a folder up the path land in
+                            // it, the way to take something out of the
+                            // folder it's in; it lights up to say it would
+                            // take them. Not the folder shown, which the
+                            // view below drops into.
+                            Rectangle {
+                                anchors.fill: parent
+                                anchors.margins: -6
+                                z: -1
+                                visible: crumbDrop.lit
+                                radius: Math.min(4, theme.radius)
+                                color: Qt.alpha(theme.accent, 0.16)
+                                border.width: 1
+                                border.color: theme.accent
+                            }
+                            ItemDrop {
+                                id: crumbDrop
+                                objectName: "crumbDrop"
+                                anchors.margins: -6
+                                folder: crumb.last ? "" : crumb.modelData.path
+                                springs: false
+                            }
                             MouseArea {
                                 id: crumbMouse
                                 anchors.fill: parent

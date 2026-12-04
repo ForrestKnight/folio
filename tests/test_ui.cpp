@@ -259,6 +259,89 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(root->property("opened").toInt(), 1, 1500);
     }
 
+    // The folders up the path take dropped files, lighting up under them:
+    // the way out of a folder for something in it. They don't spring open,
+    // and the folder shown isn't one of them.
+    void pathBarFoldersTakeDrops()
+    {
+        QTemporaryDir home;
+        QVERIFY(QDir(home.path()).mkpath("one/two"));
+        write(home.filePath("one/two/notes.txt"), "x");
+        write(home.filePath("one/two/more.txt"), "x");
+        Backend backend(home.path());
+        backend.navigate(home.filePath("one/two"));
+        Theme theme(home.filePath("theme"));
+        FileOps fileOps;
+        Translator translator(home.filePath("language"), sourceFolder() + "/i18n");
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("fileOps", &fileOps);
+        engine.rootContext()->setContextProperty("translator", &translator);
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            Window {
+                width: 700; height: 200; visible: true
+                PathBar { width: 700 }
+            }
+        )", QUrl::fromLocalFile(sourceFolder() + "/PathBarDropTest.qml"));
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(root.get());
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        // Found through the items on screen: a Repeater's aren't its
+        // QObject children.
+        const std::function<QQuickItem *(QQuickItem *, const QString &)> find = [&](QQuickItem *in, const QString &folder) {
+            if (in->objectName() == "crumbDrop" && in->property("folder").toString() == folder)
+                return in;
+            for (QQuickItem *child : in->childItems())
+                if (QQuickItem *found = find(child, folder))
+                    return found;
+            return static_cast<QQuickItem *>(nullptr);
+        };
+        const auto crumbAt = [&](const QString &folder) {
+            QQuickItem *item = find(window->contentItem(), folder);
+            return item ? item->mapToScene(QPointF(item->width() / 2, item->height() / 2)) : QPointF(-1, -1);
+        };
+        // The folder shown takes nothing: its crumb has no folder to drop into.
+        QCOMPARE(crumbAt(home.filePath("one/two")), QPointF(-1, -1));
+        const QPointF one = crumbAt(home.filePath("one"));
+        QVERIFY(one.x() >= 0);
+
+        // Dropped on a folder up the path, a file lands in it.
+        QMimeData data;
+        data.setUrls({QUrl::fromLocalFile(home.filePath("one/two/notes.txt"))});
+        QDragEnterEvent enter(one, Qt::CopyAction | Qt::LinkAction, &data, Qt::LeftButton, Qt::NoModifier);
+        QGuiApplication::sendEvent(window, &enter);
+        QVERIFY(enter.isAccepted());
+        QDropEvent drop(one, Qt::CopyAction | Qt::LinkAction, &data, Qt::LeftButton, Qt::NoModifier);
+        QGuiApplication::sendEvent(window, &drop);
+        QTRY_VERIFY(QFile::exists(home.filePath("one/notes.txt")));
+        QVERIFY(!QFile::exists(home.filePath("one/two/notes.txt")));
+        QTRY_VERIFY(fileOps.busy().isEmpty());
+
+        // Held over it, the folder lights up, and stays shut: past the
+        // second a folder in the view springs open after, it's still the
+        // folder below that's shown.
+        QQuickItem *crumb = find(window->contentItem(), home.filePath("one"));
+        QVERIFY(crumb);
+        QVERIFY(!crumb->property("lit").toBool());
+        QMimeData more;
+        more.setUrls({QUrl::fromLocalFile(home.filePath("one/two/more.txt"))});
+        QDragEnterEvent hold(one, Qt::CopyAction | Qt::LinkAction, &more, Qt::LeftButton, Qt::NoModifier);
+        QGuiApplication::sendEvent(window, &hold);
+        QVERIFY(hold.isAccepted());
+        QVERIFY(crumb->property("lit").toBool());
+        QTest::qWait(1300);
+        QCOMPARE(backend.path(), home.filePath("one/two"));
+        QVERIFY(crumb->property("lit").toBool());
+        QDragLeaveEvent leave;
+        QGuiApplication::sendEvent(window, &leave);
+        QVERIFY(!crumb->property("lit").toBool());
+    }
+
     // The list gives the rows it scrolls out to the files it scrolls in.
     // One that lands under a still pointer is still hovered, so it takes a
     // new picture for dragging there rather than keep its last file's.
