@@ -1,9 +1,10 @@
 import QtQuick
 import QtQuick.Layouts
 
-// The breadcrumb path from the left edge. The buttons for how a folder is
-// shown are at the foot of the sidebar, clear of a titlebar's own. Back and
-// forward are keys (Alt+← / Alt+→) and the mouse's thumb buttons.
+// Back and forward, then the breadcrumb path, from the left edge. The
+// buttons for how a folder is shown are at the foot of the sidebar, clear of
+// a titlebar's own. Back and forward are also keys (Alt+← / Alt+→) and the
+// mouse's thumb buttons.
 Rectangle {
     id: bar
 
@@ -62,9 +63,28 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 26
+        // The back button's glyph, inset in its square, starts where the
+        // path did.
+        anchors.leftMargin: 14
         anchors.rightMargin: 20
         spacing: 4
+
+        // Mirrored, back points right.
+        IconButton {
+            objectName: "backButton"
+            glyph: LayoutMirroring.enabled ? "forward" : "back"
+            text: qsTr("Back")
+            enabled: backend.canBack
+            onClicked: backend.back()
+        }
+        IconButton {
+            objectName: "forwardButton"
+            glyph: LayoutMirroring.enabled ? "back" : "forward"
+            text: qsTr("Forward")
+            enabled: backend.canForward
+            onClicked: backend.forward()
+        }
+        Item { implicitWidth: 6 }
 
         PlainField {
             id: pathField

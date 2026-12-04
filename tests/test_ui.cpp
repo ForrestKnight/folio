@@ -6197,6 +6197,59 @@ private slots:
         QVERIFY2(host.warnings.isEmpty(), qPrintable(host.warnings.join("\n")));
     }
 
+    // The path bar's back and forward buttons go through the history, as
+    // Alt+← and Alt+→ do, and are greyed out with nowhere to go.
+    void pathBarBackAndForwardButtons()
+    {
+        QTemporaryDir home;
+        QVERIFY(QDir(home.path()).mkpath("one/two"));
+        Backend backend(home.path());
+        Theme theme(home.filePath("theme"));
+        Translator translator(home.filePath("language"), home.path());
+        FileOps fileOps;
+
+        QmlTestHost host;
+        host.setContextProperty("fileOps", &fileOps);
+        host.setContextProperty("theme", &theme);
+        host.setContextProperty("translator", &translator);
+        host.setContextProperty("backend", &backend);
+        QVERIFY2(host.loadData(R"qml(
+            import QtQuick
+            Window {
+                width: 600; height: 200; visible: true
+                PathBar { objectName: "bar"; width: 600 }
+            }
+        )qml", QUrl("qrc:/FolioUI/PathBarHistoryTest.qml")), qPrintable(host.lastError));
+        QQuickWindow *window = host.window;
+        QVERIFY(window);
+        auto *back = window->findChild<QQuickItem *>("backButton");
+        auto *forward = window->findChild<QQuickItem *>("forwardButton");
+        QVERIFY(back && forward);
+        const auto click = [&](QQuickItem *button) {
+            QTest::mouseClick(window, Qt::LeftButton, {},
+                              button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint());
+        };
+
+        backend.navigate(home.path());
+        QVERIFY(!back->isEnabled());
+        QVERIFY(!forward->isEnabled());
+        backend.navigate(home.filePath("one"));
+        backend.navigate(home.filePath("one/two"));
+        QTRY_VERIFY(back->isEnabled());
+        QVERIFY(!forward->isEnabled());
+
+        click(back);
+        QTRY_COMPARE(backend.path(), home.filePath("one"));
+        QVERIFY(forward->isEnabled());
+        click(back);
+        QTRY_COMPARE(backend.path(), home.path());
+        QVERIFY(!back->isEnabled());
+        click(forward);
+        QTRY_COMPARE(backend.path(), home.filePath("one"));
+        QVERIFY(back->isEnabled());
+        QVERIFY2(host.warnings.isEmpty(), qPrintable(host.warnings.join("\n")));
+    }
+
     void folioMenuWrapsAroundAtTopAndBottom()
     {
         Theme theme;
