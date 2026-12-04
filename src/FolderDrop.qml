@@ -1,4 +1,5 @@
 import QtQuick
+import Folio 1.0
 
 // Takes files dropped on a view's empty space into its folder, lighting up
 // while they hover. A folder item in the view takes drops on itself first;
@@ -33,6 +34,18 @@ DropArea {
             return point.x >= 0 && point.y >= 0 && point.x < area.width && point.y < area.height
                 && area.overEmptySpace(point.x, point.y)
         }
+    }
+
+    // A drag held still says nothing more, so a folder that springs open
+    // under it never hears it arrive, and files let go of there went
+    // nowhere. The window is told again where the drag is once this shows
+    // another folder, and again as its items come in under the pointer.
+    HeldDrag { id: held; item: area }
+    onFolderChanged: Qt.callLater(held.again)
+    Connections {
+        target: area.items
+        ignoreUnknownSignals: true
+        function onCountChanged() { Qt.callLater(held.again) }
     }
 
     keys: ["text/uri-list"]

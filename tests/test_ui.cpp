@@ -259,6 +259,59 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(root->property("opened").toInt(), 1, 1500);
     }
 
+    // Files held over a folder until it springs open, then let go of
+    // without moving on, land in it: the view that took the folder's place
+    // under the pointer hears of the drag it never saw arrive.
+    void filesDropIntoAFolderSprungOpen()
+    {
+        QTemporaryDir home;
+        QDir(home.path()).mkpath("folder");
+        write(home.filePath("notes.txt"), "x");
+        Backend backend(home.path());
+        backend.navigate(home.path());
+        QTRY_COMPARE(backend.folder()->rowCount(), 2);
+        Theme theme(home.filePath("theme"));
+        FileOps fileOps;
+        Translator translator(home.filePath("language"), sourceFolder() + "/i18n");
+        Thumbnails thumbnails(home.filePath("cache"), {home.filePath("none")});
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("fileOps", &fileOps);
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("plugins", QVariantMap{{"views", QVariantMap{}}});
+        engine.addImageProvider("thumb", new ThumbnailProvider(&thumbnails));
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            Window {
+                width: 640; height: 480; visible: true
+                FolderGrid { id: grid; anchors.fill: parent }
+                FolderDrop { anchors.fill: parent; z: -1; folder: backend.path; items: grid }
+            }
+        )", QUrl::fromLocalFile(sourceFolder() + "/SpringDropTest.qml"));
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(root.get());
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        // Over the folder's tile, the first in the grid.
+        const QPointF at(100, 80);
+        QMimeData data;
+        data.setUrls({QUrl::fromLocalFile(home.filePath("notes.txt"))});
+        QDragEnterEvent enter(at, Qt::CopyAction | Qt::LinkAction, &data, Qt::LeftButton, Qt::NoModifier);
+        QGuiApplication::sendEvent(window, &enter);
+        QVERIFY(enter.isAccepted());
+        QTRY_COMPARE_WITH_TIMEOUT(backend.path(), home.filePath("folder"), 3000);
+        QTRY_VERIFY(!backend.folder()->loading());
+        QTest::qWait(50);
+
+        QDropEvent drop(at, Qt::CopyAction | Qt::LinkAction, &data, Qt::LeftButton, Qt::NoModifier);
+        QGuiApplication::sendEvent(window, &drop);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(home.filePath("folder/notes.txt")), 3000);
+        QVERIFY(!QFile::exists(home.filePath("notes.txt")));
+    }
+
     // The list gives the rows it scrolls out to the files it scrolls in.
     // One that lands under a still pointer is still hovered, so it takes a
     // new picture for dragging there rather than keep its last file's.
