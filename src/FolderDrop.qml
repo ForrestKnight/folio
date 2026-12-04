@@ -53,8 +53,13 @@ DropArea {
         fileOps.leaveDrop(folder)
         if (!takes(drop))
             return
+        const moved = fileOps.dropMoves(drop.urls, folder)
         fileOps.dropInto(drop.urls, folder)
-        drop.accept(drop.supportedActions & Qt.MoveAction ? Qt.MoveAction : drop.proposedAction)
+        // The app the files came from hears what was done with them: one
+        // that removes what was moved mustn't hear of a move when they
+        // were copied (Ctrl held, or onto another drive).
+        drop.accept(moved && (drop.supportedActions & Qt.MoveAction) ? Qt.MoveAction
+                    : drop.supportedActions & Qt.CopyAction ? Qt.CopyAction : drop.proposedAction)
     }
 
     Rectangle {

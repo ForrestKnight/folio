@@ -2102,6 +2102,7 @@ private slots:
                     property QtObject fileOps: QtObject {
                         function canDrop(urls, folder) { win.leftCalls = win.leftCalls.concat(["canDrop:" + folder]); return true }
                         function dropInto(urls, folder) { win.leftCalls = win.leftCalls.concat(["dropInto:" + folder]) }
+                        function dropMoves(urls, folder) { return true }
                         function hoverDrop(urls, folder) {}
                         function leaveDrop(folder) {}
                         function localPaths(urls) { return urls.map(u => u.toString().replace("file:" + "/" + "/", "")) }
@@ -2110,6 +2111,7 @@ private slots:
                     property QtObject rightOps: QtObject {
                         function canDrop(urls, folder) { win.rightCalls = win.rightCalls.concat(["canDrop:" + folder]); return true }
                         function dropInto(urls, folder) { win.rightCalls = win.rightCalls.concat(["dropInto:" + folder]) }
+                        function dropMoves(urls, folder) { return true }
                         function hoverDrop(urls, folder) {}
                         function leaveDrop(folder) {}
                         function localPaths(urls) { return urls.map(u => u.toString().replace("file:" + "/" + "/", "")) }

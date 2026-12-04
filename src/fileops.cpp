@@ -927,18 +927,32 @@ void FileOps::dropInto(const QList<QUrl> &urls, const QString &folder) {
     transferInBackground(localPaths(urls), folder, dropMode(QGuiApplication::queryKeyboardModifiers()), false);
 }
 
-QString FileOps::dropHintFor(bool moving, const QString &folder) {
+FileOps::DropAction FileOps::dropAction(const QStringList &paths, const QString &folder, Mode mode) {
+    if (mode != Drop)
+        return mode == Move ? Moves : Copies;
+    bool moves = false, copies = false;
+    for (const QString &path : paths)
+        (sameDrive(path, folder) ? moves : copies) = true;
+    return moves && copies ? MovesSomeCopiesOthers : moves ? Moves : Copies;
+}
+
+bool FileOps::dropMoves(const QList<QUrl> &urls, const QString &folder) const {
+    return dropAction(localPaths(urls), folder, dropMode(QGuiApplication::queryKeyboardModifiers())) == Moves;
+}
+
+QString FileOps::dropHintFor(DropAction action, const QString &folder) {
     const QString name = QFileInfo(folder).fileName();
-    return moving ? tr("Move to %1").arg(name.isEmpty() ? folder : name)
-                  : tr("Copy to %1").arg(name.isEmpty() ? folder : name);
+    const QString into = name.isEmpty() ? folder : name;
+    return action == Moves ? tr("Move to %1").arg(into)
+           : action == Copies ? tr("Copy to %1").arg(into)
+                              : tr("Move some and copy others to %1").arg(into);
 }
 
 void FileOps::hoverDrop(const QList<QUrl> &urls, const QString &folder) {
     if (folder != m_hoverFolder || urls != m_hoverUrls) {
         m_hoverUrls = urls;
         m_hoverFolder = folder;
-        const QStringList paths = localPaths(urls);
-        m_hoverSameDrive = !paths.isEmpty() && sameDrive(paths.first(), folder);
+        m_hoverUnkeyed = dropAction(localPaths(urls), folder, Drop);
     }
     // The keys are asked about while the drag is held here: nothing says
     // when one goes down mid-drag.
@@ -974,7 +988,7 @@ void FileOps::refreshDropHint() {
     QString hint;
     if (!m_hoverFolder.isEmpty()) {
         const Mode mode = dropMode(QGuiApplication::queryKeyboardModifiers());
-        hint = dropHintFor(mode == Move || (mode == Drop && m_hoverSameDrive), m_hoverFolder);
+        hint = dropHintFor(mode == Drop ? m_hoverUnkeyed : mode == Move ? Moves : Copies, m_hoverFolder);
     }
     if (hint == m_dropHint)
         return;

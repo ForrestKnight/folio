@@ -118,6 +118,11 @@ public:
     // drop there would do, following Ctrl and Shift as they're pressed.
     Q_INVOKABLE void hoverDrop(const QList<QUrl> &urls, const QString &folder);
     Q_INVOKABLE void leaveDrop(const QString &folder);
+    // Whether a drop into `folder` now, with the keys held, would move
+    // every one of the files: what the drop then tells the app they were
+    // dragged from, so one that removes what was moved never removes what
+    // was only copied.
+    Q_INVOKABLE bool dropMoves(const QList<QUrl> &urls, const QString &folder) const;
     // The drag is over, or what it was held over is gone: no hint.
     Q_INVOKABLE void endHover();
     // Files as a text/uri-list, for dragging them somewhere, and back from
@@ -303,8 +308,12 @@ public:
     // What a drop does with these keys held: Ctrl copies, Shift moves, and
     // neither leaves it to the drives (see dropInto).
     static Mode dropMode(Qt::KeyboardModifiers modifiers);
-    // What dropHint says for a drop that copies, or moves, into `folder`.
-    static QString dropHintFor(bool moving, const QString &folder);
+    // What a drop does with its files: each is moved or copied by its own
+    // drive, so files from several drives can be some of each.
+    enum DropAction { Copies, Moves, MovesSomeCopiesOthers };
+    static DropAction dropAction(const QStringList &paths, const QString &folder, Mode mode);
+    // What dropHint says for a drop that does this into `folder`.
+    static QString dropHintFor(DropAction action, const QString &folder);
     // What to do when a name is taken: put it beside under a "(copy)" name,
     // leave it, or replace what's there (sending that to the trash), which
     // for a folder onto a folder merges them, each clash inside replaced.
@@ -403,7 +412,8 @@ private:
     // The drag held over a folder, for dropHint.
     QList<QUrl> m_hoverUrls;
     QString m_hoverFolder;
-    bool m_hoverSameDrive = false;
+    // What the drop would do with no key held, worked out once per folder.
+    DropAction m_hoverUnkeyed = Copies;
     QString m_dropHint;
     QTimer m_hoverKeys;
     // The clipboard's cut items, read once each time it changes.

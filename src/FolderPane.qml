@@ -696,7 +696,8 @@ FocusScope {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 24
-        width: dropHintText.implicitWidth + 28
+        // A long folder name is cut short rather than let out of the pane.
+        width: Math.min(dropHintText.implicitWidth + 28, parent.width - 48)
         height: dropHintText.implicitHeight + 14
         radius: Math.min(height / 2, theme.radius)
         color: theme.background
@@ -705,6 +706,9 @@ FocusScope {
         FolioText {
             id: dropHintText
             anchors.centerIn: parent
+            width: parent.width - 28
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideMiddle
             text: fileOps.dropHint || ""
             color: theme.brightForeground
         }

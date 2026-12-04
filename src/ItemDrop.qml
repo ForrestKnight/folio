@@ -47,16 +47,23 @@ DropArea {
     Component.onDestruction: unhover()
     onDropped: (drop) => {
         unhover()
+        let moved = false
         if (trashes) {
             if (!drop.hasUrls)
                 return
             ops.trash(ops.localPaths(drop.urls))
+            moved = true
         } else {
             if (!ops.canDrop(drop.urls, folder))
                 return
+            moved = ops.dropMoves(drop.urls, folder)
             ops.dropInto(drop.urls, folder)
         }
-        drop.accept(drop.supportedActions & Qt.MoveAction ? Qt.MoveAction : drop.proposedAction)
+        // The app the files came from hears what was done with them: one
+        // that removes what was moved mustn't hear of a move when they
+        // were copied (Ctrl held, or onto another drive).
+        drop.accept(moved && (drop.supportedActions & Qt.MoveAction) ? Qt.MoveAction
+                    : drop.supportedActions & Qt.CopyAction ? Qt.CopyAction : drop.proposedAction)
     }
 
     SpringOpen {

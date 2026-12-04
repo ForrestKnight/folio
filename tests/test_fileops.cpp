@@ -847,8 +847,10 @@ private slots:
         QCOMPARE(FileOps::dropMode(Qt::NoModifier), FileOps::Drop);
         QCOMPARE(FileOps::dropMode(Qt::ControlModifier), FileOps::Copy);
         QCOMPARE(FileOps::dropMode(Qt::ShiftModifier), FileOps::Move);
-        QCOMPARE(FileOps::dropHintFor(false, "/home/me/Pictures"), QString("Copy to Pictures"));
-        QCOMPARE(FileOps::dropHintFor(true, "/home/me/Pictures"), QString("Move to Pictures"));
+        QCOMPARE(FileOps::dropHintFor(FileOps::Copies, "/home/me/Pictures"), QString("Copy to Pictures"));
+        QCOMPARE(FileOps::dropHintFor(FileOps::Moves, "/home/me/Pictures"), QString("Move to Pictures"));
+        QCOMPARE(FileOps::dropHintFor(FileOps::MovesSomeCopiesOthers, "/home/me/Pictures"),
+                 QString("Move some and copy others to Pictures"));
 
         // Held over a folder on the same drive with no key down, a drop
         // would move; the hint goes when the drag leaves.
@@ -857,7 +859,24 @@ private slots:
         QFile file(dir.filePath("a.txt"));
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.close();
+        // What a drop does is worked out over every file, not the first:
+        // Ctrl copies them all and Shift moves them all, whatever their
+        // drives, and with neither, files of this drive are moved.
+        const QStringList here{dir.filePath("a.txt"), dir.filePath("into")};
+        QCOMPARE(FileOps::dropAction(here, dir.filePath("into"), FileOps::Drop), FileOps::Moves);
+        QCOMPARE(FileOps::dropAction(here, dir.filePath("into"), FileOps::Copy), FileOps::Copies);
+        QCOMPARE(FileOps::dropAction(here, dir.filePath("into"), FileOps::Move), FileOps::Moves);
+        // One from another drive beside one from this: some of each.
+        if (!FileOps::sameDrive("/proc/version", dir.path())) {
+            QCOMPARE(FileOps::dropAction({dir.filePath("a.txt"), "/proc/version"}, dir.filePath("into"), FileOps::Drop),
+                     FileOps::MovesSomeCopiesOthers);
+            QCOMPARE(FileOps::dropAction({"/proc/version"}, dir.filePath("into"), FileOps::Drop), FileOps::Copies);
+        }
+
         FileOps ops;
+        // With no key held, a drop within the drive tells the app the
+        // files came from that they were moved.
+        QVERIFY(ops.dropMoves({QUrl::fromLocalFile(dir.filePath("a.txt"))}, dir.filePath("into")));
         QSignalSpy hinted(&ops, &FileOps::dropHintChanged);
         ops.hoverDrop({QUrl::fromLocalFile(dir.filePath("a.txt"))}, dir.filePath("into"));
         QCOMPARE(ops.dropHint(), QString("Move to into"));
