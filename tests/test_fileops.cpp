@@ -837,6 +837,49 @@ private slots:
         QTRY_VERIFY(ops.busy().isEmpty());
     }
 
+    // Work that's asked for says so, for the banner to let go of the last
+    // problem; what work goes on to by itself doesn't, so an extraction's
+    // problems aren't lost as it places what it did unpack.
+    void workAskedForSaysSo()
+    {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkdir("into"));
+        QFile file(dir.filePath("a.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        FileOps ops;
+        QSignalSpy asked(&ops, &FileOps::asked);
+        QSignalSpy failed(&ops, &FileOps::failed);
+        ops.dropInto({QUrl::fromLocalFile(dir.filePath("a.txt"))}, dir.filePath("into"));
+        QCOMPARE(asked.count(), 1);
+        // Refused while that's under way, nothing new was started.
+        ops.duplicate(dir.filePath("into"));
+        QCOMPARE(asked.count(), 1);
+        QCOMPARE(failed.count(), 1);
+        QTRY_VERIFY(ops.busy().isEmpty());
+
+        // One archive that can't be read beside one that can: the problem
+        // is said, and placing what was unpacked isn't new work asked for.
+        QDir(dir.path()).mkdir("packed");
+        QFile inside(dir.filePath("packed/b.txt"));
+        QVERIFY(inside.open(QIODevice::WriteOnly));
+        inside.close();
+        QCOMPARE(QProcess::execute("bsdtar", {"-C", dir.path(), "-cf", dir.filePath("good.tar"), "packed"}), 0);
+        QVERIFY(QDir(dir.filePath("packed")).removeRecursively());
+        QFile bad(dir.filePath("bad.tar"));
+        QVERIFY(bad.open(QIODevice::WriteOnly));
+        bad.write("not an archive");
+        bad.close();
+        asked.clear();
+        failed.clear();
+        ops.extract({dir.filePath("good.tar"), dir.filePath("bad.tar")});
+        QCOMPARE(asked.count(), 1);
+        QTRY_VERIFY(QFile::exists(dir.filePath("packed/b.txt")));
+        QTRY_VERIFY(ops.busy().isEmpty());
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(asked.count(), 1);
+    }
+
     void fileOpsDeleteForeverOutsideTheTrash()
     {
         // Shift+Delete deletes for good anywhere: the folder and what's in
