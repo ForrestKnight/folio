@@ -305,14 +305,24 @@ private slots:
             QQuickItem *item = find(window->contentItem(), folder);
             return item ? item->mapToScene(QPointF(item->width() / 2, item->height() / 2)) : QPointF(-1, -1);
         };
-        // The folder shown takes nothing: its crumb has no folder to drop into.
+        // The folder shown takes nothing: its crumb has no folder to drop into,
+        // and dragging over its coordinates is refused.
         QCOMPARE(crumbAt(home.filePath("one/two")), QPointF(-1, -1));
+        QQuickItem *lastCrumb = find(window->contentItem(), QString());
+        QVERIFY(lastCrumb);
+        QCOMPARE(lastCrumb->parentItem()->property("text").toString(), QStringLiteral("two"));
+        const QPointF two = lastCrumb->mapToScene(QPointF(lastCrumb->width() / 2, lastCrumb->height() / 2));
+        QMimeData data;
+        data.setUrls({QUrl::fromLocalFile(home.filePath("one/two/notes.txt"))});
+        QDragEnterEvent enterLast(two, Qt::CopyAction | Qt::LinkAction, &data, Qt::LeftButton, Qt::NoModifier);
+        QGuiApplication::sendEvent(window, &enterLast);
+        QVERIFY(!enterLast.isAccepted());
+        QVERIFY(!lastCrumb->property("lit").toBool());
+
         const QPointF one = crumbAt(home.filePath("one"));
         QVERIFY(one.x() >= 0);
 
         // Dropped on a folder up the path, a file lands in it.
-        QMimeData data;
-        data.setUrls({QUrl::fromLocalFile(home.filePath("one/two/notes.txt"))});
         QDragEnterEvent enter(one, Qt::CopyAction | Qt::LinkAction, &data, Qt::LeftButton, Qt::NoModifier);
         QGuiApplication::sendEvent(window, &enter);
         QVERIFY(enter.isAccepted());
@@ -347,6 +357,28 @@ private slots:
         QDragLeaveEvent leave;
         QGuiApplication::sendEvent(window, &leave);
         QVERIFY(!crumb->property("lit").toBool());
+
+        // The first crumb (~) also takes drops without its highlight clipping
+        // at the Flickable's edge, while keeping the text at its resting x.
+        QQuickItem *firstCrumb = find(window->contentItem(), home.path());
+        QVERIFY(firstCrumb);
+        QQuickItem *flick = findVisibleItem(window->contentItem(), [](QQuickItem *it) {
+            return it->inherits("QQuickFlickable");
+        });
+        QVERIFY(flick);
+        QVERIFY(firstCrumb->mapToItem(flick, QPointF(0, 0)).x() >= 0.0);
+        QCOMPARE(firstCrumb->parentItem()->mapToScene(QPointF(0, 0)).x(), 26.0);
+        const QPointF first = crumbAt(home.path());
+        QVERIFY(first.x() >= 0);
+        QDragEnterEvent enterFirst(first, Qt::CopyAction | Qt::LinkAction, &more, Qt::LeftButton, Qt::NoModifier);
+        QGuiApplication::sendEvent(window, &enterFirst);
+        QVERIFY(enterFirst.isAccepted());
+        QVERIFY(firstCrumb->property("lit").toBool());
+        QDropEvent dropFirst(first, Qt::CopyAction | Qt::LinkAction, &more, Qt::LeftButton, Qt::NoModifier);
+        QGuiApplication::sendEvent(window, &dropFirst);
+        QTRY_VERIFY(QFile::exists(home.filePath("more.txt")));
+        QVERIFY(!QFile::exists(home.filePath("one/two/more.txt")));
+        QTRY_VERIFY(fileOps.busy().isEmpty());
     }
 
     // The list gives the rows it scrolls out to the files it scrolls in.
@@ -6242,25 +6274,26 @@ private slots:
         auto *sidebar = window->findChild<QQuickItem *>("sidebar");
         QVERIFY(bar && sidebar);
 
-        // 1. PathBar: no dead right-side spacer when closable is false.
+        // 1. PathBar: no dead right-side spacer when closable is false (crumbsFlick
+        // includes 4 px of horizontal bleed for crumb drop highlights).
         QQuickItem *crumbsFlick = findVisibleItem(bar, [](QQuickItem *it) {
             return it->inherits("QQuickFlickable");
         });
         QVERIFY(crumbsFlick);
         const qreal nonClosableRight = crumbsFlick->mapToItem(bar, QPointF(crumbsFlick->width(), 0)).x();
-        QCOMPARE(nonClosableRight, bar->width() - 20.0);
+        QCOMPARE(nonClosableRight, bar->width() - 16.0);
 
         bar->setProperty("closable", true);
         QQuickItem *closeBtn = findChildProp(bar, "glyph", QStringLiteral("close"));
         QVERIFY(closeBtn);
         QTRY_VERIFY(closeBtn->isVisible());
         QTRY_COMPARE(closeBtn->mapToItem(bar, QPointF(0, 0)).x()
-                     - crumbsFlick->mapToItem(bar, QPointF(crumbsFlick->width(), 0)).x(), 24.0);
+                     - crumbsFlick->mapToItem(bar, QPointF(crumbsFlick->width(), 0)).x(), 20.0);
         const qreal closableRight = crumbsFlick->mapToItem(bar, QPointF(crumbsFlick->width(), 0)).x();
         QVERIFY(nonClosableRight > closableRight);
 
         bar->setProperty("closable", false);
-        QTRY_COMPARE(crumbsFlick->mapToItem(bar, QPointF(crumbsFlick->width(), 0)).x(), bar->width() - 20.0);
+        QTRY_COMPARE(crumbsFlick->mapToItem(bar, QPointF(crumbsFlick->width(), 0)).x(), bar->width() - 16.0);
 
         // 2. Sidebar: flickable bottom margin binds directly to the footer ViewButtons height.
         QQuickItem *sidebarFlick = findVisibleItem(sidebar, [](QQuickItem *it) {

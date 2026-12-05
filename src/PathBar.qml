@@ -147,7 +147,11 @@ Rectangle {
             visible: !bar.editing && !bar.searching
             Layout.fillWidth: true
             Layout.fillHeight: true
-            contentWidth: Math.max(width, crumbs.implicitWidth)
+            // 4 px of bleed on each side keeps the first and last crumbs'
+            // drop highlight inside the clip without shifting resting text.
+            Layout.leftMargin: -4
+            Layout.rightMargin: -4
+            contentWidth: Math.max(width, crumbs.implicitWidth + 8)
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             // Long paths keep their end in view; that's where you are.
@@ -161,7 +165,7 @@ Rectangle {
                 id: crumbs
                 // A Row isn't placed by its Flickable, so it's moved to the
                 // right edge by hand when mirrored.
-                x: LayoutMirroring.enabled ? parent.width - width : 0
+                x: LayoutMirroring.enabled ? parent.width - width - 4 : 4
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 10
 
@@ -194,7 +198,7 @@ Rectangle {
                             // view below drops into.
                             Rectangle {
                                 anchors.fill: parent
-                                anchors.margins: -6
+                                anchors.margins: -4
                                 z: -1
                                 visible: crumbDrop.lit
                                 radius: Math.min(4, theme.radius)
@@ -205,7 +209,7 @@ Rectangle {
                             ItemDrop {
                                 id: crumbDrop
                                 objectName: "crumbDrop"
-                                anchors.margins: -6
+                                anchors.margins: -4
                                 folder: crumb.last ? "" : crumb.modelData.path
                                 springs: false
                             }
