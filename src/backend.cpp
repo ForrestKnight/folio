@@ -447,7 +447,8 @@ void Backend::back() {
     --m_index;
     if (!go(m_history.at(m_index), false, Arrival::LeftBehind, QFileInfo(path()).fileName()))
         ++m_index;
-    emit historyChanged();
+    else
+        emit historyChanged();
 }
 
 void Backend::forward() {
@@ -456,11 +457,12 @@ void Backend::forward() {
     ++m_index;
     if (!go(m_history.at(m_index), false))
         --m_index;
-    emit historyChanged();
+    else
+        emit historyChanged();
 }
 
 QString Backend::driveName(const QString &root) const {
-    if (m_places)
+    if (!root.isEmpty() && m_places)
         for (const QVariant &device : m_places->devices())
             if (const QVariantMap drive = device.toMap(); drive.value("path").toString() == root)
                 return drive.value("name").toString();
@@ -614,6 +616,23 @@ void Backend::showNotice(const QString &notice) {
 
 void Backend::dismissMessage() {
     setMessage({});
+}
+
+void Backend::clearRecents() {
+    QPointer<Backend> self(this);
+    const QString failure = tr("Couldn't clear Recents.");
+    FolderModel::clearRecentAsync(this, [self, failure](bool ok) {
+        if (!self)
+            return;
+        if (!ok) {
+            self->setMessage(failure);
+            return;
+        }
+        if (self->message() == failure)
+            self->setMessage({});
+        if (self->path() == FolderModel::recentPath())
+            self->m_folder.reload();
+    });
 }
 
 QString Backend::takeSelection() {
