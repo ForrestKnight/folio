@@ -108,9 +108,10 @@ public:
     Q_INVOKABLE void yank(const QStringList &paths);
     Q_INVOKABLE void paste(const QString &folder);
     // Files dropped on a folder: moved when they're on the same drive,
-    // copied from another drive. Dropping something where it already is
-    // does nothing.
-    Q_INVOKABLE void dropInto(const QList<QUrl> &urls, const QString &folder);
+    // copied from another drive, or as Ctrl (copy) and Shift (move) say.
+    // Returns Qt::MoveAction when every file moved, Qt::CopyAction when
+    // copied (or some of each), and Qt::IgnoreAction when refused.
+    Q_INVOKABLE int dropInto(const QList<QUrl> &urls, const QString &folder);
     // Whether these can be dropped on `folder`: not onto themselves, and
     // not into the trash, which only Delete fills.
     Q_INVOKABLE bool canDrop(const QList<QUrl> &urls, const QString &folder) const;
@@ -118,13 +119,6 @@ public:
     // drop there would do, following Ctrl and Shift as they're pressed.
     Q_INVOKABLE void hoverDrop(const QList<QUrl> &urls, const QString &folder);
     Q_INVOKABLE void leaveDrop(const QString &folder);
-    // Whether a drop into `folder` now, with the keys held, would move
-    // every one of the files: what the drop then tells the app they were
-    // dragged from, so one that removes what was moved never removes what
-    // was only copied.
-    Q_INVOKABLE bool dropMoves(const QList<QUrl> &urls, const QString &folder) const;
-    // The drag is over, or what it was held over is gone: no hint.
-    Q_INVOKABLE void endHover();
     // Files as a text/uri-list, for dragging them somewhere, and back from
     // dropped URLs to the paths of the local ones. QUrl escapes what a
     // path may hold but a URI can't (a "#" or "?" in a name).
@@ -385,6 +379,8 @@ private:
     // Copies or moves, first asking about each name that's taken, then off
     // the UI thread, showing how far it's got meanwhile.
     void transferInBackground(const QStringList &paths, const QString &folder, Mode mode, bool releaseClipboard);
+    // The drag is over, or what it was held over is gone: no hint.
+    void endHover();
     void refreshDropHint();
 
 protected:

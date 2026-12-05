@@ -23,42 +23,71 @@ DropArea {
     enabled: folder.length > 0 || trashes
     keys: ["text/uri-list"]
 
+    // The folder and file work the hint was last given to: taken back when
+    // the drag leaves, and when this goes or its target changes under it (a
+    // folder springing open replaces the view, or split focus switches panes).
+    property string hovering: ""
+    property var hoveringOps: null
+    property var hoveringUrls: []
+    function unhover() {
+        if (hovering.length === 0)
+            return
+        if (hoveringOps)
+            hoveringOps.leaveDrop(hovering)
+        hovering = ""
+        hoveringOps = null
+        hoveringUrls = []
+    }
     // What a drop here would do is said in the window while it's held
     // here: copy or move, as Ctrl and Shift choose.
     onEntered: (drag) => {
         drag.accepted = trashes ? drag.hasUrls : ops.canDrop(drag.urls, folder)
         if (drag.accepted && !trashes) {
+            if (hovering.length > 0 && (hovering !== folder || hoveringOps !== ops))
+                unhover()
             hovering = folder
+            hoveringOps = ops
+            hoveringUrls = drag.urls
             ops.hoverDrop(drag.urls, folder)
+        } else {
+            unhover()
         }
-    }
-    // The folder the hint was last given for: taken back when the drag
-    // leaves, and when this goes or is given another folder under it (a
-    // folder springing open replaces the view), which nothing else says.
-    property string hovering: ""
-    function unhover() {
-        if (hovering.length === 0)
-            return
-        ops.leaveDrop(hovering)
-        hovering = ""
     }
     onExited: unhover()
     onFolderChanged: unhover()
+    onOpsChanged: {
+        if (hovering.length === 0)
+            return
+        const urls = hoveringUrls
+        const target = hovering
+        unhover()
+        if (containsDrag && !trashes && ops && target === folder && ops.canDrop(urls, folder)) {
+            hovering = folder
+            hoveringOps = ops
+            hoveringUrls = urls
+            ops.hoverDrop(urls, folder)
+        }
+    }
+    onEnabledChanged: unhover()
     Component.onDestruction: unhover()
     onDropped: (drop) => {
         unhover()
-        let moved = false
+        let action = Qt.IgnoreAction
         if (trashes) {
             if (!drop.hasUrls)
                 return
             ops.trash(ops.localPaths(drop.urls))
-            moved = true
+            action = Qt.MoveAction
         } else {
             if (!ops.canDrop(drop.urls, folder))
                 return
-            moved = ops.dropMoves(drop.urls, folder)
-            ops.dropInto(drop.urls, folder)
+            action = ops.dropInto(drop.urls, folder)
         }
+        if (action === Qt.IgnoreAction) {
+            drop.accepted = false
+            return
+        }
+        const moved = action === Qt.MoveAction
         // The app the files came from hears what was done with them: one
         // that removes what was moved mustn't hear of a move when they
         // were copied (Ctrl held, or onto another drive).

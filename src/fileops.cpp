@@ -921,10 +921,14 @@ FileOps::Mode FileOps::dropMode(Qt::KeyboardModifiers modifiers) {
 
 // Dropped, files move within a drive and are copied to another, as in
 // other file managers; Ctrl held copies either way, and Shift moves.
-void FileOps::dropInto(const QList<QUrl> &urls, const QString &folder) {
+int FileOps::dropInto(const QList<QUrl> &urls, const QString &folder) {
     if (!canDrop(urls, folder) || !idle())
-        return;
-    transferInBackground(localPaths(urls), folder, dropMode(QGuiApplication::queryKeyboardModifiers()), false);
+        return Qt::IgnoreAction;
+    const QStringList paths = localPaths(urls);
+    const Mode mode = dropMode(QGuiApplication::queryKeyboardModifiers());
+    const DropAction action = dropAction(paths, folder, mode);
+    transferInBackground(paths, folder, mode, false);
+    return action == Moves ? Qt::MoveAction : Qt::CopyAction;
 }
 
 FileOps::DropAction FileOps::dropAction(const QStringList &paths, const QString &folder, Mode mode) {
@@ -936,19 +940,20 @@ FileOps::DropAction FileOps::dropAction(const QStringList &paths, const QString 
     return moves && copies ? MovesSomeCopiesOthers : moves ? Moves : Copies;
 }
 
-bool FileOps::dropMoves(const QList<QUrl> &urls, const QString &folder) const {
-    return dropAction(localPaths(urls), folder, dropMode(QGuiApplication::queryKeyboardModifiers())) == Moves;
-}
-
 QString FileOps::dropHintFor(DropAction action, const QString &folder) {
-    const QString name = QFileInfo(folder).fileName();
-    const QString into = name.isEmpty() ? folder : name;
+    const QString clean = QDir::cleanPath(folder);
+    const QString name = QFileInfo(clean).fileName();
+    const QString into = name.isEmpty() ? clean : name;
     return action == Moves ? tr("Move to %1").arg(into)
            : action == Copies ? tr("Copy to %1").arg(into)
                               : tr("Move some and copy others to %1").arg(into);
 }
 
 void FileOps::hoverDrop(const QList<QUrl> &urls, const QString &folder) {
+    if (folder.isEmpty()) {
+        endHover();
+        return;
+    }
     if (folder != m_hoverFolder || urls != m_hoverUrls) {
         m_hoverUrls = urls;
         m_hoverFolder = folder;
@@ -978,8 +983,9 @@ void FileOps::endHover() {
     refreshDropHint();
 }
 
-bool FileOps::eventFilter(QObject *, QEvent *event) {
-    if (event->type() == QEvent::DragLeave || event->type() == QEvent::Drop)
+bool FileOps::eventFilter(QObject *watched, QEvent *event) {
+    if (watched && watched->isWindowType()
+        && (event->type() == QEvent::DragLeave || event->type() == QEvent::Drop))
         endHover();
     return false;
 }

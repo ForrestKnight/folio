@@ -38,23 +38,42 @@ DropArea {
     keys: ["text/uri-list"]
     // What a drop here would do is said in the window while it's held
     // here: copy or move, as Ctrl and Shift choose.
-    function hover(drag) {
-        drag.accepted = takes(drag)
-        if (drag.accepted)
-            fileOps.hoverDrop(drag.urls, folder)
-        else
-            fileOps.leaveDrop(folder)
+    property string hovering: ""
+    function unhover() {
+        if (hovering.length === 0)
+            return
+        fileOps.leaveDrop(hovering)
+        hovering = ""
     }
-    onEntered: (drag) => hover(drag)
-    onPositionChanged: (drag) => hover(drag)
-    onExited: fileOps.leaveDrop(folder)
-    Component.onDestruction: fileOps.leaveDrop(folder)
+    function hover(drag, entered) {
+        drag.accepted = takes(drag)
+        if (!drag.accepted) {
+            unhover()
+            return
+        }
+        if (entered || hovering !== folder || !fileOps.dropHint) {
+            if (hovering.length > 0 && hovering !== folder)
+                fileOps.leaveDrop(hovering)
+            hovering = folder
+            fileOps.hoverDrop(drag.urls, folder)
+        }
+    }
+    onEntered: (drag) => hover(drag, true)
+    onPositionChanged: (drag) => hover(drag, false)
+    onExited: unhover()
+    onFolderChanged: unhover()
+    onEnabledChanged: unhover()
+    Component.onDestruction: unhover()
     onDropped: (drop) => {
-        fileOps.leaveDrop(folder)
+        unhover()
         if (!takes(drop))
             return
-        const moved = fileOps.dropMoves(drop.urls, folder)
-        fileOps.dropInto(drop.urls, folder)
+        const action = fileOps.dropInto(drop.urls, folder)
+        if (action === Qt.IgnoreAction) {
+            drop.accepted = false
+            return
+        }
+        const moved = action === Qt.MoveAction
         // The app the files came from hears what was done with them: one
         // that removes what was moved mustn't hear of a move when they
         // were copied (Ctrl held, or onto another drive).
