@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDateTime>
+#include <QEventLoopLocker>
 #include <QObject>
 #include <QSet>
 #include <QStringList>
@@ -374,6 +375,11 @@ private:
     // The same, but with work already under way here it waits its turn
     // rather than being refused.
     void transferOrQueue(const QStringList &paths, const QString &folder, Mode mode, bool releaseClipboard);
+    bool canStartTransfer(const QStringList &paths, const QString &folder) const;
+    // Keeps the event loop alive while queued work waits, even if the last window closes.
+    void syncQueueLock();
+    // Wakes every pane whose queue may now be free to start.
+    static void wakeQueues();
     // Starts the next copy or move that waited, once nothing's in its way.
     void startQueued();
     void startTransfer(const QStringList &paths, const QString &folder, Mode mode, bool releaseClipboard,
@@ -399,6 +405,7 @@ private:
         QString label;
     };
     QList<Queued> m_queue;
+    std::optional<QEventLoopLocker> m_queueLock;
     // The clipboard's cut items, read once each time it changes.
     QSet<QString> m_cut;
     std::shared_ptr<Job> m_job;

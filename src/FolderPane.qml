@@ -463,28 +463,43 @@ FocusScope {
             readonly property string working: backend.busy || fileOps.busy
             property bool shown: false
             // Between one copy and the next that waited behind it, the
-            // banner stays up, saying the last until the next has begun.
+            // banner stays up briefly until the next begins, without holding
+            // stale text while a clash is open or another pane blocks it.
             readonly property int queued: fileOps.queued || 0
+            readonly property bool clashing: !!(fileOps.clash && fileOps.clash.name)
             property string last: ""
+            function clear() {
+                stop()
+                queueGap.stop()
+                shown = false
+                last = ""
+            }
             onWorkingChanged: {
                 if (working) {
+                    queueGap.stop()
                     last = working
                     if (!shown && !running)
                         start()
-                } else if (queued === 0) {
-                    stop()
-                    shown = false
-                    last = ""
+                } else if (queued === 0 || clashing) {
+                    clear()
+                } else {
+                    queueGap.restart()
                 }
             }
             onQueuedChanged: {
-                if (queued === 0 && !working) {
-                    stop()
-                    shown = false
-                    last = ""
-                }
+                if (queued === 0 && !working)
+                    clear()
+            }
+            onClashingChanged: {
+                if (clashing && !working)
+                    clear()
             }
             onTriggered: shown = working.length > 0
+        }
+        Timer {
+            id: queueGap
+            interval: 150
+            onTriggered: if (!slowWork.working) slowWork.clear()
         }
         // Problems and slow work are said in the window, not swallowed.
         Rectangle {
@@ -609,10 +624,10 @@ FocusScope {
             readonly property int rowHeight: Math.round(36 * theme.textScale)
             onFoldsChanged: if (!folds) open = false
             Layout.fillWidth: true
-            implicitHeight: Math.min(count, 6) * rowHeight
+            implicitHeight: Math.min(Math.min(count, 6) * rowHeight, Math.max(rowHeight, Math.round(pane.height * 0.35)))
             visible: count > 0
             clip: true
-            interactive: count > 6
+            interactive: contentHeight > height
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: FolioScrollBar { }
             model: open || !folds ? queue : queue.slice(0, 2)
@@ -637,6 +652,7 @@ FocusScope {
                     IconButton {
                         glyph: "close"
                         glyphSize: 14
+                        implicitWidth: Math.round(28 * theme.textScale)
                         implicitHeight: Math.round(28 * theme.textScale)
                         text: qsTr("Take out of the queue")
                         onClicked: fileOps.dequeue(queuedRow.index)
@@ -647,7 +663,7 @@ FocusScope {
         Rectangle {
             objectName: "queueFold"
             Layout.fillWidth: true
-            implicitHeight: queueList.rowHeight
+            implicitHeight: Math.max(queueList.rowHeight, Math.ceil(foldRow.implicitHeight) + 8)
             visible: queueList.folds
             color: foldMouse.containsMouse ? Qt.alpha(theme.accent, 0.10) : Qt.alpha(theme.accent, 0.05)
             Accessible.role: Accessible.Button
@@ -661,6 +677,7 @@ FocusScope {
                 onClicked: queueList.open = !queueList.open
             }
             RowLayout {
+                id: foldRow
                 anchors.fill: parent
                 anchors.leftMargin: 24
                 anchors.rightMargin: 12

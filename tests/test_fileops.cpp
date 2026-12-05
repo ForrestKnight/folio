@@ -976,15 +976,23 @@ private slots:
     void closedPaneFinishesItsQueue()
     {
         QTemporaryDir dir;
-        for (const QString &name : {"b.txt", "c.txt"})
+        for (const char *name : {"b.txt", "c.txt"})
             write(dir.filePath(name), "new");
-        for (const QString &name : {"one", "two", "three"})
+        for (const char *name : {"one", "two", "three"})
             QVERIFY(QDir(dir.path()).mkdir(name));
         write(dir.filePath("two/b.txt"), "taken");
         const QByteArray pipe = QFile::encodeName(dir.filePath("pipe"));
         QVERIFY(mkfifo(pipe.constData(), 0600) == 0);
 
         QPointer<FileOps> ops = new FileOps;
+        const auto cleanup = qScopeGuard([&] {
+            if (!ops)
+                return;
+            ops->clearQueue();
+            ops->cancel();
+            ops->deleteWhenDone();
+            QTRY_VERIFY(!ops);
+        });
         QGuiApplication::clipboard()->setMimeData(FileOps::mimeDataFor({dir.filePath("pipe")}, false));
         ops->paste(dir.filePath("one"));
         QVERIFY(!ops->busy().isEmpty());
@@ -1056,6 +1064,156 @@ private slots:
         QCOMPARE(ops.queued(), 0);
         QVERIFY(!QFileInfo::exists(dir.filePath("box")));
         QVERIFY(QFileInfo::exists(dir.filePath("three/box/other")));
+    }
+
+    // Dropping or pasting overlapping paths into an idle pane queues them
+    // instead of racing on the fast path, and finishing (or dropping a clash)
+    // in another pane wakes the waiting queue without a polling delay.
+    void idlePaneQueuesOverlappingWorkAndWakesAcrossPanes()
+    {
+        QTemporaryDir dir;
+        for (const char *name : {"box", "one", "two", "three"})
+            QVERIFY(QDir(dir.path()).mkdir(name));
+        const QByteArray other = QFile::encodeName(dir.filePath("other"));
+        QVERIFY(mkfifo(other.constData(), 0600) == 0);
+        QClipboard *clipboard = QGuiApplication::clipboard();
+        const auto release = [](const QByteArray &pipe) {
+            int writer = -1;
+            if (!QTest::qWaitFor([&] { return (writer = open(pipe.constData(), O_WRONLY | O_NONBLOCK)) >= 0; }))
+                return false;
+            close(writer);
+            return true;
+        };
+
+        FileOps elsewhere, ops;
+        clipboard->setMimeData(FileOps::mimeDataFor({dir.filePath("other")}, false));
+        elsewhere.paste(dir.filePath("box"));
+        QVERIFY(!elsewhere.busy().isEmpty());
+        const auto cleanup = qScopeGuard([&] {
+            elsewhere.cancel();
+            ops.clearQueue();
+            ops.cancel();
+            QTRY_VERIFY(elsewhere.busy().isEmpty());
+            QTRY_VERIFY(ops.busy().isEmpty());
+        });
+
+        // `ops` is idle, yet dropping `box` overlaps `elsewhere`'s copy into `box`.
+        QVERIFY(ops.busy().isEmpty());
+        ops.dropInto({QUrl::fromLocalFile(dir.filePath("box"))}, dir.filePath("three"));
+        QVERIFY(ops.busy().isEmpty());
+        QCOMPARE(ops.queued(), 1);
+        QVERIFY(QFileInfo(dir.filePath("box")).isDir());
+
+        // Finishing in `elsewhere` wakes `ops` directly across panes.
+        QVERIFY(release(other));
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(dir.filePath("three/box")).isDir(), 1000);
+        QTRY_VERIFY(ops.busy().isEmpty());
+        QTRY_VERIFY(elsewhere.busy().isEmpty());
+        QCOMPARE(ops.queued(), 0);
+        QVERIFY(QFileInfo::exists(dir.filePath("three/box/other")));
+
+        // Dropping a clash in one pane also wakes overlapping queued work in another.
+        write(dir.filePath("dup.txt"), "new");
+        write(dir.filePath("one/dup.txt"), "existing");
+        elsewhere.dropInto({QUrl::fromLocalFile(dir.filePath("dup.txt"))}, dir.filePath("one"));
+        QVERIFY(!elsewhere.clash().isEmpty());
+
+        ops.dropInto({QUrl::fromLocalFile(dir.filePath("dup.txt"))}, dir.filePath("two"));
+        QVERIFY(ops.busy().isEmpty());
+        QCOMPARE(ops.queued(), 1);
+
+        elsewhere.dropClash();
+        QVERIFY(elsewhere.clash().isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(dir.filePath("two/dup.txt")), 1000);
+        QTRY_VERIFY(ops.busy().isEmpty());
+        QCOMPARE(ops.queued(), 0);
+    }
+
+    // Removing a blocked head item with dequeue(0) starts the next unblocked
+    // item immediately instead of stalling or waiting for a poll timer.
+    void dequeueImmediatelyStartsUnblockedNextItem()
+    {
+        QTemporaryDir dir;
+        for (const char *name : {"box", "two", "three"})
+            QVERIFY(QDir(dir.path()).mkdir(name));
+        write(dir.filePath("free.txt"), "ok");
+        const QByteArray other = QFile::encodeName(dir.filePath("other"));
+        QVERIFY(mkfifo(other.constData(), 0600) == 0);
+        const auto release = [](const QByteArray &pipe) {
+            int writer = -1;
+            if (!QTest::qWaitFor([&] { return (writer = open(pipe.constData(), O_WRONLY | O_NONBLOCK)) >= 0; }))
+                return false;
+            close(writer);
+            return true;
+        };
+
+        FileOps elsewhere, ops;
+        QGuiApplication::clipboard()->setMimeData(FileOps::mimeDataFor({dir.filePath("other")}, false));
+        elsewhere.paste(dir.filePath("box"));
+        QVERIFY(!elsewhere.busy().isEmpty());
+        const auto cleanup = qScopeGuard([&] {
+            elsewhere.cancel();
+            ops.clearQueue();
+            ops.cancel();
+            QTRY_VERIFY(elsewhere.busy().isEmpty());
+            QTRY_VERIFY(ops.busy().isEmpty());
+        });
+
+        // Item 0 is blocked on `elsewhere`'s copy into `box`; item 1 is independent.
+        ops.dropInto({QUrl::fromLocalFile(dir.filePath("box"))}, dir.filePath("three"));
+        ops.dropInto({QUrl::fromLocalFile(dir.filePath("free.txt"))}, dir.filePath("two"));
+        QVERIFY(ops.busy().isEmpty());
+        QCOMPARE(ops.queued(), 2);
+
+        ops.dequeue(0);
+        // Item 1 starts synchronously inside dequeue(0), without waiting for any poll timer.
+        QCOMPARE(ops.queued(), 0);
+        QVERIFY(!ops.busy().isEmpty() || QFile::exists(dir.filePath("two/free.txt")));
+        QTRY_VERIFY(QFile::exists(dir.filePath("two/free.txt")));
+        QTRY_VERIFY(ops.busy().isEmpty());
+        QVERIFY(QFileInfo(dir.filePath("box")).isDir());
+        QVERIFY(release(other));
+    }
+
+    // Closing the last window keeps the event loop alive while queued work
+    // waits across a cancelled job and a dropped clash until the queue drains.
+    void queuedWorkKeepsFolioRunningAfterLastWindowCloses()
+    {
+        QTemporaryDir dir;
+        for (const char *name : {"b.txt", "c.txt"})
+            write(dir.filePath(name), "new");
+        for (const char *name : {"one", "two", "three"})
+            QVERIFY(QDir(dir.path()).mkdir(name));
+        write(dir.filePath("two/b.txt"), "taken");
+        const QByteArray pipe = QFile::encodeName(dir.filePath("pipe"));
+        QVERIFY(mkfifo(pipe.constData(), 0600) == 0);
+
+        QPointer<FileOps> ops = new FileOps;
+        const auto cleanup = qScopeGuard([&] {
+            if (!ops)
+                return;
+            ops->clearQueue();
+            ops->cancel();
+            ops->deleteWhenDone();
+            QTRY_VERIFY(!ops);
+        });
+        QGuiApplication::clipboard()->setMimeData(FileOps::mimeDataFor({dir.filePath("pipe")}, false));
+        ops->paste(dir.filePath("one"));
+        QVERIFY(!ops->busy().isEmpty());
+        ops->dropInto({QUrl::fromLocalFile(dir.filePath("b.txt"))}, dir.filePath("two"));
+        ops->dropInto({QUrl::fromLocalFile(dir.filePath("c.txt"))}, dir.filePath("three"));
+        QCOMPARE(ops->queued(), 2);
+
+        ops->deleteWhenDone();
+        QObject scope;
+        QTimer::singleShot(150, &scope, [&] {
+            if (ops)
+                ops->cancel();
+        });
+        QCOMPARE(lastWindowClosed(), 0);
+        QVERIFY(QFile::exists(dir.filePath("three/c.txt")));
+        QVERIFY(QFile::exists(dir.filePath("b.txt")));
+        QTRY_VERIFY(!ops);
     }
 
     void fileOpsDeleteForeverOutsideTheTrash()

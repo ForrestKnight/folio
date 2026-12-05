@@ -72,6 +72,8 @@
   "Cancel": "Cancel",
   "Check the server": "Check the server",
   "Choose": "Choose",
+  "Clear queue": "Clear queue",
+  "Clear what waits behind it": "Clear what waits behind it",
   "Close": "Close",
   "Close the right pane": "Close the right pane",
   "Close the window": "Close the window",
@@ -90,6 +92,11 @@
   "Connecting to %1…": "Connecting to %1…",
   "Copied %1, but couldn't remove the original.": "Copied %1, but couldn't remove the original.",
   "Copy": "Copy",
+  "Copy %1 to %2": "Copy %1 to %2",
+  "Copy %Ln items to %1": {
+    "one": "Copy %Ln item to %1",
+    "other": "Copy %Ln items to %1"
+  },
   "Copy Path": "Copy Path",
   "Copy the path as text": "Copy the path as text",
   "Copy, cut, paste": "Copy, cut, paste",
@@ -249,6 +256,11 @@
   "Merging adds what's in this folder to the one there. What has the same name inside is replaced, and the replaced items go to the trash.": "Merging adds what's in this folder to the one there. What has the same name inside is replaced, and the replaced items go to the trash.",
   "Modified": "Modified",
   "Mount": "Mount",
+  "Move %1 to %2": "Move %1 to %2",
+  "Move %Ln items to %1": {
+    "one": "Move %Ln item to %1",
+    "other": "Move %Ln items to %1"
+  },
   "Move Down": "Move Down",
   "Move Up": "Move Up",
   "Move the selection": "Move the selection",
@@ -286,6 +298,7 @@
   "Newest first": "Newest first",
   "Next (%1)": "Next (%1)",
   "Next or previous sort order": "Next or previous sort order",
+  "Next: %1": "Next: %1",
   "No USB drives or SD cards": "No USB drives or SD cards",
   "No app is set up to open %1.": "No app is set up to open %1.",
   "No applications found.": "No applications found.",
@@ -405,8 +418,10 @@
   "Show as columns": "Show as columns",
   "Show as grid": "Show as grid",
   "Show as list": "Show as list",
+  "Show fewer": "Show fewer",
   "Show hidden files": "Show hidden files",
   "Show in Home": "Show in Home",
+  "Show the whole queue": "Show the whole queue",
   "Show these shortcuts": "Show these shortcuts",
   "Sidebar, panes and details": "Sidebar, panes and details",
   "Sign in": "Sign in",
@@ -430,6 +445,7 @@
   "Stopped extracting; nothing was extracted.": "Stopped extracting; nothing was extracted.",
   "Stopped extracting; only part was extracted.": "Stopped extracting; only part was extracted.",
   "Stopped partway: part of %1 is restored, to %2.": "Stopped partway: part of %1 is restored, to %2.",
+  "Take out of the queue": "Take out of the queue",
   "Target": "Target",
   "That drive is gone.": "That drive is gone.",
   "The drive couldn't be opened.": "The drive couldn't be opened.",
@@ -497,6 +513,10 @@
   "Works with Mac, Windows and Linux, and holds big files.": "Works with Mac, Windows and Linux, and holds big files.",
   "You don't have permission to open this folder.": "You don't have permission to open this folder.",
   "Zoom in / out": "Zoom in / out",
+  "and %Ln more": {
+    "one": "and %Ln more",
+    "other": "and %Ln more"
+  },
   "click": "click",
   "data not yet available": "data not yet available",
   "drag on empty space": "drag on empty space",
@@ -506,25 +526,5 @@
   "right-click": "right-click",
   "unknown error": "unknown error",
   "unsupported security scheme": "unsupported security scheme",
-  "“%1” already exists in %2.": "“%1” already exists in %2.",
-  "Copy %1 to %2": "Copy %1 to %2",
-  "Move %1 to %2": "Move %1 to %2",
-  "Copy %Ln items to %1": {
-    "one": "Copy %Ln item to %1",
-    "other": "Copy %Ln items to %1"
-  },
-  "Move %Ln items to %1": {
-    "one": "Move %Ln item to %1",
-    "other": "Move %Ln items to %1"
-  },
-  "Next: %1": "Next: %1",
-  "Take out of the queue": "Take out of the queue",
-  "and %Ln more": {
-    "one": "and %Ln more",
-    "other": "and %Ln more"
-  },
-  "Show fewer": "Show fewer",
-  "Clear queue": "Clear queue",
-  "Show the whole queue": "Show the whole queue",
-  "Clear what waits behind it": "Clear what waits behind it"
+  "“%1” already exists in %2.": "“%1” already exists in %2."
 }
