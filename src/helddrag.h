@@ -1,8 +1,6 @@
 #pragma once
 
-#include <QMimeData>
 #include <QObject>
-#include <QPointF>
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -15,31 +13,38 @@
 class HeldDrag : public QObject {
     Q_OBJECT
     Q_PROPERTY(QQuickItem *item READ item WRITE setItem NOTIFY itemChanged)
+    Q_PROPERTY(QQuickItem *view READ view WRITE setView NOTIFY viewChanged)
 
 public:
-    explicit HeldDrag(QObject *parent = nullptr) : QObject(parent) {}
+    explicit HeldDrag(QObject *parent = nullptr);
+    ~HeldDrag() override;
 
     QQuickItem *item() const { return m_item; }
     void setItem(QQuickItem *item);
+    QQuickItem *view() const { return m_view; }
+    void setView(QQuickItem *view);
+    // Queues a single replay on the next turn (cancelled if this is destroyed).
+    // By default only replays while the drag sits over `item`; pass `anywhere`
+    // after navigation that may have moved `item` or another column out from
+    // under a still pointer.
+    Q_INVOKABLE void schedule(bool anywhere = false);
     // Tells the window the drag is where it was, for what's under it now.
-    Q_INVOKABLE void again();
+    Q_INVOKABLE void again(bool anywhere = false);
 
 signals:
     void itemChanged();
-
-protected:
-    bool eventFilter(QObject *watched, QEvent *event) override;
+    void viewChanged();
 
 private:
+    class WindowDrag;
+
     void watch(QQuickWindow *window);
+    bool canReplay() const;
 
     QPointer<QQuickItem> m_item;
+    QPointer<QQuickItem> m_view;
     QPointer<QQuickWindow> m_window;
-    // The drag over the window, as last heard of.
-    QPointer<const QMimeData> m_data;
-    QPointF m_position;
-    Qt::DropActions m_actions;
-    Qt::MouseButtons m_buttons;
-    Qt::KeyboardModifiers m_modifiers;
-    bool m_saying = false;
+    QPointer<WindowDrag> m_tracker;
+    bool m_pending = false;
+    bool m_pendingAnywhere = false;
 };

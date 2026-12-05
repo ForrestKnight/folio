@@ -40,12 +40,20 @@ DropArea {
     // under it never hears it arrive, and files let go of there went
     // nowhere. The window is told again where the drag is once this shows
     // another folder, and again as its items come in under the pointer.
-    HeldDrag { id: held; item: area }
-    onFolderChanged: Qt.callLater(held.again)
+    HeldDrag { id: held; item: area; view: area.items }
+    onFolderChanged: held.schedule(true)
     Connections {
         target: area.items
         ignoreUnknownSignals: true
-        function onCountChanged() { Qt.callLater(held.again) }
+        function onCountChanged() { held.schedule(false) }
+        function onModelChanged() { held.schedule(false) }
+    }
+    Connections {
+        target: area.items && area.items.model instanceof QtObject ? area.items.model : null
+        ignoreUnknownSignals: true
+        function onModelReset() { held.schedule(false) }
+        function onRowsInserted() { held.schedule(false) }
+        function onRowsRemoved() { held.schedule(false) }
     }
 
     keys: ["text/uri-list"]
