@@ -285,14 +285,16 @@ private:
     QVariantList m_items;
     QStringList m_filter;
     quint64 m_generation = 0;
-    // The counts of folders under way, and whether a recount waits for
-    // them to finish (see recount).
-    int m_counting = 0;
-    bool m_recountWaiting = false;
     // The newest listing's generation, shared with the background listing,
     // search and folder counts, so work that's been overtaken (more typing,
     // another folder, the model gone) stops early.
     std::shared_ptr<std::atomic<quint64>> m_latest = std::make_shared<std::atomic<quint64>>(0);
+    // The newest folder count's generation, shared with the background count
+    // so a newer recount or navigation cancels an in-flight count at once.
+    quint64 m_countGeneration = 0;
+    std::shared_ptr<std::atomic<quint64>> m_latestCount = std::make_shared<std::atomic<quint64>>(0);
+    // Whether a full recount is deferred (requested while loading) or under way.
+    bool m_recountAll = false;
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
     QTimer m_staleClear;
