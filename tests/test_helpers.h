@@ -33,6 +33,7 @@
 #include "dragpicture.h"
 #include "fileops.h"
 #include "foldermodel.h"
+#include "helddrag.h"
 #include "kineticscroll.h"
 #include "notifications.h"
 #include "places.h"
@@ -500,6 +501,18 @@ private:
 
 // Opens a full Main.qml window in single-pane or split-pane mode (when
 // `minRightWidth > 0`) with isolated support directories and clean teardown.
+// Types `text` into `window` a key at a time, each with its text, as a
+// keyboard does: QTest's keyClicks is only for widgets.
+inline void typeText(QWindow *window, const QString &text)
+{
+    for (const QChar c : text) {
+        const Qt::KeyboardModifiers modifiers = c.isUpper() ? Qt::ShiftModifier : Qt::NoModifier;
+        const QChar upper = c.toUpper();
+        const Qt::Key key = upper.unicode() < 0x80 ? Qt::Key(upper.unicode()) : Qt::Key_unknown;
+        QTest::sendKeyEvent(QTest::Click, window, key, QString(c), modifiers);
+    }
+}
+
 struct FolioWindowFixture {
     QTemporaryDir config;
     Translator translator;
@@ -679,6 +692,7 @@ protected slots:
         qmlRegisterType<FolderModel>("Folio", 1, 0, "FolderModel");
         qmlRegisterType<DragPicture>("Folio", 1, 0, "DragPicture");
         qmlRegisterType<KineticScroll>("Folio", 1, 0, "KineticScroll");
+        qmlRegisterType<HeldDrag>("Folio", 1, 0, "HeldDrag");
         // Capture host state once and isolate XDG_CONFIG_HOME before any test
         // can construct Theme, Translator, or QSettings.
         initialXdgConfigHome = qgetenv("XDG_CONFIG_HOME");
