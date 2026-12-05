@@ -75,6 +75,8 @@ FileOps::FileOps(QObject *parent) : QObject(parent) {
         connect(clipboard, &QClipboard::dataChanged, this, readCut);
     }
     s_everyone << this;
+    m_hoverKeys.setInterval(100);
+    connect(&m_hoverKeys, &QTimer::timeout, this, &FileOps::refreshDropHint);
 }
 
 FileOps::~FileOps() {
@@ -919,10 +921,94 @@ bool FileOps::canDrop(const QList<QUrl> &urls, const QString &folder) const {
     return any;
 }
 
-void FileOps::dropInto(const QList<QUrl> &urls, const QString &folder) {
+FileOps::Mode FileOps::dropMode(Qt::KeyboardModifiers modifiers) {
+    return modifiers & Qt::ControlModifier ? Copy : modifiers & Qt::ShiftModifier ? Move : Drop;
+}
+
+// Dropped, files move within a drive and are copied to another, as in
+// other file managers; Ctrl held copies either way, and Shift moves.
+int FileOps::dropInto(const QList<QUrl> &urls, const QString &folder) {
     if (!canDrop(urls, folder))
+        return Qt::IgnoreAction;
+    const QStringList paths = localPaths(urls);
+    const Mode mode = dropMode(QGuiApplication::queryKeyboardModifiers());
+    const DropAction action = dropAction(paths, folder, mode);
+    const bool started = transferOrQueue(paths, folder, mode, false);
+    // Only tell a drag source its files moved when the move starts right
+    // away: a queued drop may wait or be taken out of the queue, so an
+    // external source must not remove originals on acknowledgement.
+    return started && action == Moves ? Qt::MoveAction : Qt::CopyAction;
+}
+
+FileOps::DropAction FileOps::dropAction(const QStringList &paths, const QString &folder, Mode mode) {
+    if (mode != Drop)
+        return mode == Move ? Moves : Copies;
+    bool moves = false, copies = false;
+    for (const QString &path : paths)
+        (sameDrive(path, folder) ? moves : copies) = true;
+    return moves && copies ? MovesSomeCopiesOthers : moves ? Moves : Copies;
+}
+
+QString FileOps::dropHintFor(DropAction action, const QString &folder) {
+    const QString clean = QDir::cleanPath(folder);
+    const QString name = QFileInfo(clean).fileName();
+    const QString into = name.isEmpty() ? clean : name;
+    return action == Moves ? tr("Move to %1").arg(into)
+           : action == Copies ? tr("Copy to %1").arg(into)
+                              : tr("Move some and copy others to %1").arg(into);
+}
+
+void FileOps::hoverDrop(const QList<QUrl> &urls, const QString &folder) {
+    if (folder.isEmpty()) {
+        endHover();
         return;
-    transferOrQueue(localPaths(urls), folder, Drop, false);
+    }
+    if (folder != m_hoverFolder || urls != m_hoverUrls) {
+        m_hoverUrls = urls;
+        m_hoverFolder = folder;
+        m_hoverUnkeyed = dropAction(localPaths(urls), folder, Drop);
+    }
+    // The keys are asked about while the drag is held here: nothing says
+    // when one goes down mid-drag.
+    if (!m_hoverKeys.isActive()) {
+        m_hoverKeys.start();
+        qApp->installEventFilter(this);
+    }
+    refreshDropHint();
+}
+
+void FileOps::leaveDrop(const QString &folder) {
+    if (folder == m_hoverFolder)
+        endHover();
+}
+
+void FileOps::endHover() {
+    if (m_hoverFolder.isEmpty())
+        return;
+    m_hoverKeys.stop();
+    qApp->removeEventFilter(this);
+    m_hoverUrls.clear();
+    m_hoverFolder.clear();
+    refreshDropHint();
+}
+
+bool FileOps::eventFilter(QObject *watched, QEvent *event) {
+    if (watched && watched->isWindowType()
+        && (event->type() == QEvent::DragLeave || event->type() == QEvent::Drop))
+        endHover();
+    return false;
+}
+
+void FileOps::refreshDropHint() {
+    QString hint;
+    if (!m_hoverFolder.isEmpty()) {
+        const Mode mode = dropMode(QGuiApplication::queryKeyboardModifiers());
+        hint = dropHintFor(mode == Drop ? m_hoverUnkeyed : mode == Move ? Moves : Copies, m_hoverFolder);
+    }
+    if (hint == m_dropHint)
+        return;
+    m_dropHint = hint;
+    emit dropHintChanged();
 }
 
 QString FileOps::uriList(const QStringList &paths) const {
@@ -1117,12 +1203,13 @@ void FileOps::wakeQueues() {
 // as in other file managers, rather than being refused: four files for
 // four folders are dropped one after the other, not one each time the
 // last has finished.
-void FileOps::transferOrQueue(const QStringList &paths, const QString &folder, Mode mode, bool releaseClipboard) {
+bool FileOps::transferOrQueue(const QStringList &paths, const QString &folder, Mode mode, bool releaseClipboard) {
     if (paths.isEmpty())
-        return;
+        return false;
+    emit asked();
     if (m_queue.isEmpty() && canStartTransfer(paths, folder)) {
         transferInBackground(paths, folder, mode, releaseClipboard);
-        return;
+        return true;
     }
     const bool moving = mode == Move || (mode == Drop && sameDrive(paths.first(), folder));
     const QString into = QFileInfo(folder).fileName().isEmpty() ? folder : QFileInfo(folder).fileName();
@@ -1134,6 +1221,7 @@ void FileOps::transferOrQueue(const QStringList &paths, const QString &folder, M
     m_queue << Queued{paths, folder, mode, releaseClipboard, label};
     syncQueueLock();
     emit queuedChanged();
+    return false;
 }
 
 void FileOps::startQueued() {
@@ -2948,8 +3036,10 @@ void FileOps::burn(const QString &image, const QString &id) {
 }
 
 bool FileOps::idle(Lane lane) {
-    if (m_busy.isEmpty() && !m_pending && canStart(lane))
+    if (m_busy.isEmpty() && !m_pending && canStart(lane)) {
+        emit asked();
         return true;
+    }
     emit failed(tr("Try again once the work under way is done."));
     return false;
 }
