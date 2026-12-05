@@ -13,6 +13,9 @@ Rectangle {
     property bool editing: false
     // The right pane of a split has a close button (Ctrl+W).
     property bool closable: false
+    // Hide back/forward when a narrow pane at large text scale needs the room
+    // for the path and close button; Alt+← / Alt+→ still work.
+    readonly property bool showNav: width >= Math.round((closable ? 180 : 120) * theme.textScale)
     signal closeRequested()
     signal editDone()
 
@@ -321,9 +324,13 @@ Rectangle {
             }
         }
 
-        Item { implicitWidth: 6 }
+        Item {
+            visible: bar.showNav
+            implicitWidth: 6
+        }
         // Mirrored, back points right.
         Row {
+            visible: bar.showNav
             spacing: 0
             IconButton {
                 objectName: "backButton"
@@ -332,8 +339,7 @@ Rectangle {
                 text: qsTr("Back")
                 enabled: backend.canBack
                 onClicked: {
-                    if (bar.editing)
-                        bar.stopEditing()
+                    bar.stopEditing()
                     backend.back()
                 }
             }
@@ -344,8 +350,7 @@ Rectangle {
                 text: qsTr("Forward")
                 enabled: backend.canForward
                 onClicked: {
-                    if (bar.editing)
-                        bar.stopEditing()
+                    bar.stopEditing()
                     backend.forward()
                 }
             }
